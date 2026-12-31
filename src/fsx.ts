@@ -152,8 +152,15 @@ function restrictViaDotNetAcl(path: string, isDirectory: boolean, sid: string): 
         "$acl.SetAccessRule($rule)",
         "[System.IO.File]::SetAccessControl($p, $acl)",
       ].join("; ");
+  // Strip PowerShell 7's PSModulePath when spawning Windows PowerShell 5.1 to prevent module load collisions.
+  const childEnv: NodeJS.ProcessEnv = {};
+  for (const [k, v] of Object.entries(process.env)) {
+    if (k.toUpperCase() !== "PSMODULEPATH") childEnv[k] = v;
+  }
+  childEnv.HUSHKEY_ACL_TARGET = path;
+  childEnv.HUSHKEY_ACL_SID = sid;
   execFileSync(existsSync(psExe) ? psExe : "powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], {
-    env: { ...process.env, HUSHKEY_ACL_TARGET: path, HUSHKEY_ACL_SID: sid },
+    env: childEnv,
     stdio: "ignore",
     windowsHide: true,
     timeout: 10_000,

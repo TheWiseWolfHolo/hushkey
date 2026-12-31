@@ -104,7 +104,7 @@ test("variables that change which code runs or whom it trusts cannot be injected
 
 test("a file binding is readable by the current user only", { skip: process.platform !== "win32" }, async () => {
   const probe =
-    "const {execFileSync}=require('child_process');const {dirname}=require('path');const ps=(process.env.SystemRoot||'C:\\\\Windows')+'\\\\System32\\\\WindowsPowerShell\\\\v1.0\\\\powershell.exe';const script=\"$a=Get-Acl -LiteralPath $env:KEYFILE; $d=Get-Acl -LiteralPath $env:KEYDIR; @{dirProtected=$d.AreAccessRulesProtected;grants=@($a.Access|ForEach-Object{$_.IdentityReference.Value})}|ConvertTo-Json -Compress\";process.stdout.write(execFileSync(ps,['-NoProfile','-NonInteractive','-Command',script],{env:{...process.env,KEYDIR:dirname(process.env.KEYFILE)},encoding:'utf8'}))";
+    "const {execFileSync}=require('child_process');const {dirname}=require('path');const ps=(process.env.SystemRoot||'C:\\\\Windows')+'\\\\System32\\\\WindowsPowerShell\\\\v1.0\\\\powershell.exe';const env={};for(const [k,v] of Object.entries(process.env)){if(k.toUpperCase()!=='PSMODULEPATH')env[k]=v;}env.KEYDIR=dirname(process.env.KEYFILE);const script=\"$a=Get-Acl -LiteralPath $env:KEYFILE; $d=Get-Acl -LiteralPath $env:KEYDIR; @{dirProtected=$d.AreAccessRulesProtected;grants=@($a.Access|ForEach-Object{$_.IdentityReference.Value})}|ConvertTo-Json -Compress\";process.stdout.write(execFileSync(ps,['-NoProfile','-NonInteractive','-Command',script],{env,encoding:'utf8'}))";
   const result = await runner.runCaptured({ argv: [process.execPath, "-e", probe], secrets: ["KEYFILE=@STDIN_KEY"], cwd: ROOT, client: "test" });
   assert.equal(result.exitCode, 0, result.stderr);
   const parsed = JSON.parse(result.stdout.trim());
@@ -467,6 +467,11 @@ test("writeFilePrivate creates a file readable only by the current user", { skip
   const privatePath = join(ROOT, "private-out.json");
   writeFilePrivate(privatePath, '{"secret":"only-me"}');
   const ps = join(process.env.SystemRoot ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+  const psEnv = {};
+  for (const [k, v] of Object.entries(process.env)) {
+    if (k.toUpperCase() !== "PSMODULEPATH") psEnv[k] = v;
+  }
+  psEnv.HUSHKEY_PROBE_PATH = privatePath;
   const out = execFileSync(
     ps,
     [
@@ -475,7 +480,7 @@ test("writeFilePrivate creates a file readable only by the current user", { skip
       "-Command",
       "$a = Get-Acl -LiteralPath $env:HUSHKEY_PROBE_PATH; @{ protected = $a.AreAccessRulesProtected; grants = @($a.Access | ForEach-Object { $_.IdentityReference.Value }) } | ConvertTo-Json -Compress",
     ],
-    { env: { ...process.env, HUSHKEY_PROBE_PATH: privatePath }, encoding: "utf8", windowsHide: true },
+    { env: psEnv, encoding: "utf8", windowsHide: true },
   );
   const parsed = JSON.parse(out.trim());
   assert.equal(parsed.protected, true, `expected protected DACL, got:\n${out}`);

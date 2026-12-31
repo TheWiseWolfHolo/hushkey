@@ -183,19 +183,26 @@ test("parses bindings and blocks dangerous runtime loader variables", () => {
 
 for (const shell of ["pwsh", "powershell", "bash", "sh", "cmd"]) {
   test(`runs with ${shell} and redacts output`, { skip: process.platform !== "win32" }, async () => {
-    await vault.setSecret("RUNNER", SECRET, { expiresAt: vault.expiryToDate("1h"), confirm: false });
-    const command = {
-      pwsh: 'Write-Output "v=$env:TOKEN"; [Console]::Error.WriteLine($env:TOKEN.Length)',
-      powershell: 'Write-Output "v=$env:TOKEN"',
-      bash: 'echo "v=$TOKEN"; printf %s "$TOKEN" | base64',
-      sh: 'echo "v=$TOKEN"',
-      cmd: "echo v=!TOKEN!",
-    }[shell];
-    const result = await runCaptured({ command, secrets: ["TOKEN=RUNNER"], shell });
-    assert.equal(result.exitCode, 0, result.stderr);
-    assert.match(result.stdout, /v=\[hushkey:RUNNER\]/);
-    assert.ok(!result.stdout.includes("sk-test"));
-    await vault.deleteSecret("RUNNER");
+    // Windows cmd.exe built-in `echo` writes in the system ANSI code page (e.g. CP1252 on en-US runners)
+    // and replaces non-ACP characters with `?` before stdout reaches hushkey; test all cmd metacharacters
+    // (`!`, `&`, `|`, `=`, `/`, `+`) on cmd and full Unicode on UTF-8-capable shells.
+    const value = shell === "cmd" ? "sk-test-Zx9!q&r=/+|%" : SECRET;
+    await vault.setSecret("RUNNER", value, { expiresAt: vault.expiryToDate("1h"), confirm: false });
+    try {
+      const command = {
+        pwsh: 'Write-Output "v=$env:TOKEN"; [Console]::Error.WriteLine($env:TOKEN.Length)',
+        powershell: 'Write-Output "v=$env:TOKEN"',
+        bash: 'echo "v=$TOKEN"; printf %s "$TOKEN" | base64',
+        sh: 'echo "v=$TOKEN"',
+        cmd: "echo v=!TOKEN!",
+      }[shell];
+      const result = await runCaptured({ command, secrets: ["TOKEN=RUNNER"], shell });
+      assert.equal(result.exitCode, 0, result.stderr);
+      assert.match(result.stdout, /v=\[hushkey:RUNNER\]/);
+      assert.ok(!result.stdout.includes("sk-test"));
+    } finally {
+      await vault.deleteSecret("RUNNER");
+    }
   });
 }
 
