@@ -1,0 +1,71 @@
+{
+  "name": "hushkey",
+  "version": "1.1.0",
+  "description": "Let AI agents use your secrets without ever seeing them. A native-feeling prompt collects the value, an encrypted local vault keeps it, and commands get it as environment variables.",
+  "type": "module",
+  "license": "MIT",
+  "bin": {
+    "hushkey": "dist/src/cli.js"
+  },
+  "files": [
+    "dist/src",
+    "assets",
+    "skills"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "build:native": "cargo build --release --manifest-path native/Cargo.toml",
+    "check:native": "cargo clippy --manifest-path native/Cargo.toml --all-targets -- -D warnings",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\"",
+    "test": "npm run build && node --test",
+    "test:core": "npm run build && node --test test/core.test.mjs",
+    "test:pqc": "npm run build && node --test test/pqc.test.mjs",
+    "test:mcp": "npm run build && node --test test/mcp.test.mjs",
+    "test:prompt": "npm run build && node --test test/prompt.test.mjs",
+    "test:clients": "npm run build && node --test test/clients.test.mjs",
+    "test:http": "npm run build && node --test test/http-server.test.mjs",
+    "test:hardening": "npm run build && node --test test/hardening.test.mjs",
+    "test:doctor": "npm run build && node --test test/doctor.test.mjs",
+    "test:cli": "npm run build && node --test test/cli-extras.test.mjs",
+    "prepublishOnly": "npm run build",
+    "install:local": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install-local.ps1",
+    "doctor": "node dist/src/cli.js doctor"
+  },
+  "engines": {
+    "node": ">=24.7.0"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@napi-rs/keyring": "^2.1.2",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.2",
+    "playwright-core": "^1.64.1",
+    "typescript": "^7.0.2"
+  },
+  "author": "WolfHolo",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/TheWiseWolfHolo/hushkey.git"
+  },
+  "homepage": "https://github.com/TheWiseWolfHolo/hushkey#readme",
+  "bugs": {
+    "url": "https://github.com/TheWiseWolfHolo/hushkey/issues"
+  },
+  "keywords": [
+    "mcp",
+    "secrets",
+    "secret-manager",
+    "vault",
+    "ai-agents",
+    "claude-code",
+    "codex",
+    "opencode",
+    "credentials",
+    "post-quantum",
+    "cnsa-2.0",
+    "windows-hello"
+  ]
+}

@@ -1,0 +1,33 @@
+#!/bin/sh
+# Keeps a commit from landing with a type error, broken tests, or Rust warnings/version drift.
+# The full suite (windows in a headless browser included) runs in scripts/install-local.ps1 before
+# anything is installed.
+# Installed into .git/hooks by scripts/install-local.ps1; to do it by hand:
+#   cp scripts/hooks/pre-commit .git/hooks/pre-commit
+set -e
+cd "$(git rev-parse --show-toplevel)"
+
+if ! git diff --cached --quiet -- src test assets skills package.json tsconfig.json; then
+  npm run --silent build
+  node --test test/core.test.mjs test/hardening.test.mjs test/mcp.test.mjs test/pqc.test.mjs test/clients.test.mjs test/http-server.test.mjs test/doctor.test.mjs test/cli-extras.test.mjs
+fi
+
+if ! git diff --cached --quiet -- native package.json; then
+  node -e '
+    const fs = require("node:fs");
+    const pkgVer = JSON.parse(fs.readFileSync("package.json", "utf8")).version;
+    const cargo = fs.readFileSync("native/Cargo.toml", "utf8");
+    const pkgSection = cargo.split(/^\[/m).find((s) => s.startsWith("package]")) || "";
+    const m = /^version\s*=\s*"([^"]+)"/m.exec(pkgSection);
+    const cargoVer = m ? m[1] : "";
+    if (!pkgVer || pkgVer !== cargoVer) {
+      console.error(`Version mismatch: package.json (${pkgVer}) != native/Cargo.toml (${cargoVer})`);
+      process.exit(1);
+    }
+  '
+fi
+
+if ! git diff --cached --quiet -- native; then
+  npm run --silent check:native
+  cargo test --manifest-path native/Cargo.toml
+fi

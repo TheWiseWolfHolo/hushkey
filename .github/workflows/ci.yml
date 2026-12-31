@@ -1,0 +1,84 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  verify-windows:
+    name: Verify (Windows x64)
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Setup Rust stable + clippy
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native
+
+      - name: Verify package.json and Cargo.toml version parity
+        run: |
+          $pkgVer = (Get-Content -LiteralPath package.json -Raw | ConvertFrom-Json).version
+          $cargoRaw = Get-Content -LiteralPath native/Cargo.toml -Raw
+          $pkgSection = ($cargoRaw -split '(?m)^\[') | Where-Object { $_ -like 'package]*' } | Select-Object -First 1
+          if (-not ($pkgSection -match '(?m)^version\s*=\s*"([^"]+)"')) {
+            throw 'Could not parse version from native/Cargo.toml'
+          }
+          $cargoVer = $Matches[1]
+          if (-not $pkgVer -or $pkgVer -ne $cargoVer) {
+            throw "Version mismatch: package.json ($pkgVer) != native/Cargo.toml ($cargoVer)"
+          }
+          Write-Host "Version parity verified: v$pkgVer"
+
+      - name: Rust clippy (warnings denied)
+        run: cargo clippy --manifest-path native/Cargo.toml --all-targets -- -D warnings
+
+      - name: Rust unit tests
+        run: cargo test --manifest-path native/Cargo.toml
+
+      - name: Build native window helper (release)
+        run: |
+          cargo build --release --manifest-path native/Cargo.toml
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $nativeVer = (& native/target/release/hushkey-window.exe --version | Out-String).Trim()
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $pkgVer = (Get-Content -LiteralPath package.json -Raw | ConvertFrom-Json).version
+          if ($nativeVer -ne $pkgVer) {
+            throw "Built native binary version ($nativeVer) != package.json ($pkgVer)"
+          }
+          Write-Host "Built hushkey-window.exe v$nativeVer"
+
+      - name: Install Node.js dependencies
+        run: npm ci
+
+      - name: TypeScript typecheck
+        run: npm run typecheck
+
+      - name: Build and run full test suite (including headless browser tests)
+        env:
+          HUSHKEY_REQUIRE_BROWSER: '1'
+        run: npm test

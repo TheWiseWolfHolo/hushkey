@@ -1,0 +1,33 @@
+[package]
+name = "hushkey-window"
+version = "1.1.0"
+edition = "2021"
+license = "MIT"
+description = "Frameless prompt window for hushkey"
+
+[dependencies]
+tao = "0.37"
+wry = "0.57"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",
+    "Win32_Globalization",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
+    "Win32_Security",
+    "Win32_System_Diagnostics_Debug",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Registry",
+    "Win32_System_Threading",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+windows = { version = "0.62", features = ["Foundation", "Security_Credentials", "Security_Cryptography", "Storage_Streams"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 4
+strip = true
+panic = "abort"

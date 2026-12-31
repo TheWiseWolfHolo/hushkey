@@ -1,0 +1,49 @@
+name: Bug Report
+description: Report a reproducible bug in Hushkey CLI, MCP server, or native window helper
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: >
+        **Security vulnerabilities:** Do not open a public issue for security bugs.
+        See [SECURITY.md](../../blob/main/SECURITY.md) for responsible disclosure.
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Concise summary of the bug and what you expected instead.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Reproduction steps
+      description: Minimal command, MCP tool call, or UI interaction that reproduces the issue.
+      placeholder: |
+        1. Run `hushkey ...`
+        2. ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment (`hushkey doctor` output)
+      description: Paste `hushkey doctor` output (redacting any local paths you prefer not to share). Never include secret values.
+      placeholder: |
+        - OS: Windows 11 24H2 / macOS 15 / Ubuntu 24.04
+        - Node.js: v24.x
+        - Hushkey version: v1.1.0
+        - AI client: Claude Code / Codex / OpenCode / ...
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: checklist
+    attributes:
+      label: Safety check
+      options:
+        - label: I confirmed this report contains no plaintext secrets, tokens, or private keys.
+          required: true

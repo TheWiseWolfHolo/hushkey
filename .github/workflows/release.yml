@@ -1,0 +1,292 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing release tag to package and publish (e.g. v1.1.0)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release-windows:
+    name: Build & Publish Windows x64 Release
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Validate release tag input
+        id: tag_input
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = if ($env:EVENT_NAME -eq 'workflow_dispatch') {
+            $env:INPUT_TAG.Trim()
+          } else {
+            $env:REF_NAME.Trim()
+          }
+          if ($tag -notmatch '^v(\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?)$') {
+            throw "Invalid release tag '$tag'. Expected format vX.Y.Z"
+          }
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "version=$($Matches[1])" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host "Validated release tag $tag (version $($Matches[1]))"
+
+      - name: Checkout exact release tag
+        uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ steps.tag_input.outputs.tag }}
+          fetch-depth: 0
+
+      - name: Verify tag ref and version parity
+        env:
+          RELEASE_TAG: ${{ steps.tag_input.outputs.tag }}
+          RELEASE_VERSION: ${{ steps.tag_input.outputs.version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = $env:RELEASE_TAG
+          $tagVer = $env:RELEASE_VERSION
+
+          git rev-parse --verify "refs/tags/$tag^{commit}" | Out-Null
+          if ($LASTEXITCODE -ne 0) {
+            throw "Tag '$tag' does not exist in repository."
+          }
+          $tagCommit = (git rev-parse "refs/tags/$tag^{commit}" | Out-String).Trim()
+          if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($tagCommit)) {
+            throw "Failed to resolve commit for tag '$tag'."
+          }
+          $headCommit = (git rev-parse HEAD | Out-String).Trim()
+          if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($headCommit)) {
+            throw 'Failed to resolve HEAD commit.'
+          }
+          if ($tagCommit -ne $headCommit) {
+            throw "Checked-out HEAD ($headCommit) does not match tag $tag ($tagCommit)."
+          }
+
+          $pkgVer = (Get-Content -LiteralPath package.json -Raw | ConvertFrom-Json).version
+          $cargoRaw = Get-Content -LiteralPath native/Cargo.toml -Raw
+          $pkgSection = ($cargoRaw -split '(?m)^\[') | Where-Object { $_ -like 'package]*' } | Select-Object -First 1
+          if (-not ($pkgSection -match '(?m)^version\s*=\s*"([^"]+)"')) {
+            throw 'Could not parse version from native/Cargo.toml'
+          }
+          $cargoVer = $Matches[1]
+          if ($tagVer -ne $pkgVer -or $tagVer -ne $cargoVer) {
+            throw "Version mismatch: tag ($tagVer) vs package.json ($pkgVer) vs native/Cargo.toml ($cargoVer)"
+          }
+          Write-Host "Verified release tag $tag at $headCommit (version $tagVer)"
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Setup Rust stable + clippy
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native
+
+      - name: Rust clippy
+        run: |
+          $ErrorActionPreference = 'Stop'
+          cargo clippy --manifest-path native/Cargo.toml --all-targets -- -D warnings
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Rust unit tests
+        run: |
+          $ErrorActionPreference = 'Stop'
+          cargo test --manifest-path native/Cargo.toml
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Build native release binary
+        env:
+          RELEASE_VERSION: ${{ steps.tag_input.outputs.version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          cargo build --release --manifest-path native/Cargo.toml
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $nativeVer = (& native/target/release/hushkey-window.exe --version | Out-String).Trim()
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ($nativeVer -ne $env:RELEASE_VERSION) {
+            throw "Native binary version ($nativeVer) != $($env:RELEASE_VERSION)"
+          }
+
+      - name: Install npm dependencies
+        run: |
+          $ErrorActionPreference = 'Stop'
+          npm ci
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: TypeScript typecheck
+        run: |
+          $ErrorActionPreference = 'Stop'
+          npm run typecheck
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Full Node + Browser test suite
+        env:
+          HUSHKEY_REQUIRE_BROWSER: '1'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          npm test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Package release archive, standalone native helper, and SHA256SUMS.txt
+        env:
+          RELEASE_VERSION: ${{ steps.tag_input.outputs.version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ver = $env:RELEASE_VERSION
+          $stageRoot = Join-Path $PWD 'release-stage'
+          $bundleDir = Join-Path $stageRoot "hushkey-v$ver-windows-x64"
+          $outDir = Join-Path $PWD 'release-artifacts'
+          if (Test-Path -LiteralPath $stageRoot) { Remove-Item -LiteralPath $stageRoot -Recurse -Force }
+          if (Test-Path -LiteralPath $outDir) { Remove-Item -LiteralPath $outDir -Recurse -Force }
+          New-Item -ItemType Directory -Path (Join-Path $bundleDir 'bin') -Force | Out-Null
+          New-Item -ItemType Directory -Path (Join-Path $bundleDir 'scripts') -Force | Out-Null
+          New-Item -ItemType Directory -Path $outDir -Force | Out-Null
+
+          foreach ($dir in @('dist', 'assets', 'skills', 'docs')) {
+            Copy-Item -LiteralPath $dir -Destination (Join-Path $bundleDir $dir) -Recurse -Force
+          }
+          Copy-Item -LiteralPath 'native/target/release/hushkey-window.exe' -Destination (Join-Path $bundleDir 'bin/hushkey-window.exe') -Force
+          foreach ($file in @('package.json', 'package-lock.json', 'LICENSE', 'README.md', 'README.zh-CN.md', 'SECURITY.md', 'CONTRIBUTING.md', 'CHANGELOG.md')) {
+            Copy-Item -LiteralPath $file -Destination (Join-Path $bundleDir $file) -Force
+          }
+          Copy-Item -LiteralPath 'scripts/harden-install-acl.ps1' -Destination (Join-Path $bundleDir 'scripts/harden-install-acl.ps1') -Force
+
+          Push-Location -LiteralPath $bundleDir
+          try {
+            npm ci --omit=dev --no-audit --no-fund
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $cliVer = (& node dist/src/cli.js --version | Out-String).Trim()
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            if ($cliVer -ne $ver) { throw "Packaged CLI version ($cliVer) != $ver" }
+          } finally {
+            Pop-Location
+          }
+
+          $zipName = "hushkey-v$ver-windows-x64.zip"
+          $zipPath = Join-Path $outDir $zipName
+          Compress-Archive -Path "$bundleDir/*" -DestinationPath $zipPath -CompressionLevel Optimal
+
+          $exeName = "hushkey-window-v$ver-windows-x64.exe"
+          $exePath = Join-Path $outDir $exeName
+          Copy-Item -LiteralPath 'native/target/release/hushkey-window.exe' -Destination $exePath -Force
+
+          $sumLines = foreach ($artifact in @($zipName, $exeName)) {
+            $hash = (Get-FileHash -LiteralPath (Join-Path $outDir $artifact) -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $artifact"
+          }
+          $sumsPath = Join-Path $outDir 'SHA256SUMS.txt'
+          [System.IO.File]::WriteAllText($sumsPath, (($sumLines -join "`n") + "`n"), [System.Text.UTF8Encoding]::new($false))
+          Get-Content -LiteralPath $sumsPath
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ steps.tag_input.outputs.tag }}
+          RELEASE_VERSION: ${{ steps.tag_input.outputs.version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = $env:RELEASE_TAG
+          $ver = $env:RELEASE_VERSION
+          $outDir = Join-Path $PWD 'release-artifacts'
+          $zipFile = Join-Path $outDir "hushkey-v$ver-windows-x64.zip"
+          $exeFile = Join-Path $outDir "hushkey-window-v$ver-windows-x64.exe"
+          $sumsFile = Join-Path $outDir 'SHA256SUMS.txt'
+
+          $notes = @"
+          ## Hushkey $tag
+
+          Self-contained Windows x64 runtime (Node.js 24.7+ required; no Rust toolchain needed) and standalone native window helper.
+
+          ### Artifacts
+
+          - ``hushkey-v$ver-windows-x64.zip`` — Prebuilt runtime (``dist/``, ``assets/``, ``skills/``, ``docs/``, production ``node_modules/``, ``bin/hushkey-window.exe``, ``scripts/harden-install-acl.ps1``, and docs).
+          - ``hushkey-window-v$ver-windows-x64.exe`` — Standalone frameless Win32/WebView2 prompt, Windows Hello helper, clipboard helper, and system tray host.
+          - ``SHA256SUMS.txt`` — SHA-256 checksums for both artifacts.
+
+          ### Quick Install (Windows, No Rust Required)
+
+          1. Verify the downloaded files against ``SHA256SUMS.txt``:
+
+             ``````powershell
+             Get-FileHash .\hushkey-v$ver-windows-x64.zip, .\hushkey-window-v$ver-windows-x64.exe -Algorithm SHA256
+             Get-Content .\SHA256SUMS.txt
+             ``````
+
+          2. Extract ``hushkey-v$ver-windows-x64.zip`` to ``%LOCALAPPDATA%\Programs\Hushkey`` and link the CLI globally:
+
+             ``````powershell
+             Set-Location "`$env:LOCALAPPDATA\Programs\Hushkey"
+             npm link --omit=dev
+             hushkey doctor
+             hushkey setup --all --dry-run
+             ``````
+
+          ### Windows SmartScreen Notice
+
+          ``hushkey-window.exe`` is currently **not Authenticode code-signed**. Windows Defender SmartScreen may display an "Unknown publisher" warning on first run. Always verify ``SHA256SUMS.txt`` above or build from source with ``cargo build --release --manifest-path native/Cargo.toml``.
+          "@
+
+          $notesPath = Join-Path $outDir 'RELEASE_NOTES.md'
+          [System.IO.File]::WriteAllText($notesPath, $notes, [System.Text.UTF8Encoding]::new($false))
+
+          $builtCommit = (git rev-parse HEAD | Out-String).Trim()
+          if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($builtCommit)) {
+            throw 'Failed to resolve checked-out HEAD commit before publishing.'
+          }
+          $remoteTagLines = @(& git ls-remote origin "refs/tags/$tag^{}" "refs/tags/$tag" 2>&1)
+          if ($LASTEXITCODE -ne 0) {
+            throw "Failed to verify remote tag refs/tags/$tag`: $($remoteTagLines -join "`n")"
+          }
+          $peeledLine = $remoteTagLines | Where-Object { $_ -match "\srefs/tags/$([regex]::Escape($tag))\^\{\}$" } | Select-Object -First 1
+          $directLine = $remoteTagLines | Where-Object { $_ -match "\srefs/tags/$([regex]::Escape($tag))$" } | Select-Object -First 1
+          $resolvedLine = if ($peeledLine) { $peeledLine } else { $directLine }
+          if (-not $resolvedLine) {
+            throw "Remote tag refs/tags/$tag no longer exists on origin."
+          }
+          $remoteCommit = ($resolvedLine -split '\s+')[0].Trim()
+          if ($remoteCommit -ne $builtCommit) {
+            throw "Remote tag refs/tags/$tag moved ($remoteCommit != built commit $builtCommit); aborting release."
+          }
+
+          $releaseExists = $false
+          $viewOut = (& gh release view $tag --repo $env:GH_REPO 2>&1 | Out-String).Trim()
+          if ($LASTEXITCODE -eq 0) {
+            $releaseExists = $true
+          } elseif ($viewOut -match 'release not found|HTTP 404') {
+            $releaseExists = $false
+          } else {
+            throw "gh release view failed unexpectedly (exit $LASTEXITCODE): $viewOut"
+          }
+
+          if ($releaseExists) {
+            & gh release upload $tag $zipFile $exeFile $sumsFile --repo $env:GH_REPO --clobber
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            & gh release edit $tag --repo $env:GH_REPO --notes-file $notesPath
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } else {
+            & gh release create $tag $zipFile $exeFile $sumsFile `
+              --repo $env:GH_REPO `
+              --title "Hushkey $tag" `
+              --notes-file $notesPath
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }

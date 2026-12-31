@@ -1,0 +1,244 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="/*__HUSHKEY_ICON__*/">
+<title>hushkey</title>
+<style>/*__HUSHKEY_CSS__*/
+/*__HUSHKEY_MANAGE_CSS__*/</style>
+</head>
+<body>
+<main id="main" class="app-shell">
+  <header class="titlebar" id="titlebar">
+    <div class="tb-left">
+      <span class="brand-mark" aria-hidden="true"><img class="brand-icon-img" src="/*__HUSHKEY_ICON__*/" alt="" width="20" height="20"></span>
+      <span class="brand-name">hushkey</span>
+      <span class="status-inline" id="vault-status" hidden></span>
+    </div>
+    <div class="tb-right" data-no-drag>
+      <button class="tb-btn tb-cmd" id="cmd-btn" type="button" data-no-drag></button>
+      <button class="tb-btn tb-relock" id="relock-btn" type="button" data-no-drag hidden></button>
+      <button class="tb-btn tb-lang" id="lang-btn" type="button" data-no-drag></button>
+      <button class="tb-icon" id="theme-btn" type="button" data-no-drag></button>
+      <span class="tb-sep" id="win-sep" aria-hidden="true"></span>
+      <button class="tb-icon win-btn" id="min-btn" type="button" data-no-drag>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/></svg>
+      </button>
+      <button class="tb-icon win-btn" id="max-btn" type="button" data-no-drag>
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2"/></svg>
+      </button>
+      <button class="x tb-icon win-close" id="x" type="button" data-no-drag>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <div class="workspace">
+    <aside class="sidebar" id="sidebar" data-no-drag>
+      <div class="sidebar-top" id="sidebar-top">
+        <div class="sidebar-nav-scope" id="sidebar-nav-scope">
+          <nav class="nav-list" id="views" role="radiogroup" hidden></nav>
+          <div class="sidebar-groups" id="sidebar-groups" hidden></div>
+        </div>
+      </div>
+      <div class="sidebar-foot" id="sidebar-foot"></div>
+    </aside>
+
+    <section class="content" id="content" data-no-drag>
+      <div class="damage-banner" id="damage-banner" role="alert" hidden></div>
+      <div class="sr-only" id="sr-status" role="status" aria-live="polite"></div>
+
+      <div class="secrets-split workbench" id="workbench" data-view="secrets">
+        <div class="master-pane" id="master-pane">
+          <div class="view-head">
+            <h1><span id="title"></span><small id="count"></small></h1>
+            <div class="view-actions" id="view-actions" data-no-drag>
+              <button class="btn compact ghost-btn" id="select-mode-btn" type="button" hidden></button>
+              <button class="btn compact cta" id="add-btn" type="button" hidden></button>
+            </div>
+          </div>
+
+          <div class="filter-bar" id="filter-bar" hidden>
+            <div class="search-row" id="search-row">
+              <div class="search-wrap" id="search-wrap" hidden>
+                <svg class="search-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+                <input class="search" id="search" type="search" autocomplete="off" spellcheck="false">
+                <button class="search-clear" id="search-clear" type="button" hidden>
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+                </button>
+              </div>
+              <div class="filter-controls" id="filter-controls" hidden>
+                <div class="popover-anchor">
+                  <button class="ctrl-btn" id="filter-btn" type="button" aria-haspopup="menu" aria-expanded="false"></button>
+                </div>
+                <div class="popover-anchor">
+                  <button class="ctrl-btn" id="sort-btn" type="button" aria-haspopup="menu" aria-expanded="false"></button>
+                </div>
+              </div>
+            </div>
+
+            <div class="grant-strip" id="grant-strip" hidden>
+              <span class="grant-strip-info">
+                <span class="grant-strip-dot" aria-hidden="true"></span>
+                <span id="grant-strip-text"></span>
+              </span>
+              <button class="btn-link ghost-danger" id="revoke-all-btn" type="button"></button>
+            </div>
+
+            <div class="toolbar activity-toolbar" id="activity-toolbar" hidden>
+              <div class="seg-chips" id="activity-filters"></div>
+              <label class="inline-switch" id="activity-bad-wrap">
+                <span id="activity-bad-label"></span>
+                <button class="switch small" id="activity-bad-switch" type="button"></button>
+              </label>
+            </div>
+            <div class="activity-secret-banner" id="activity-secret-banner" hidden></div>
+          </div>
+
+          <div class="batch-bar" id="batch-bar" hidden></div>
+
+          <div class="scroll" id="scroll">
+            <div class="list" id="list"></div>
+            <div class="more-wrap" id="activity-more-wrap" hidden>
+              <button class="btn compact" id="activity-more-btn" type="button"></button>
+            </div>
+            <div class="panel-view" id="panel-import" hidden></div>
+            <div class="panel-view" id="panel-security" hidden></div>
+            <div class="panel-view" id="panel-clients" hidden></div>
+          </div>
+        </div>
+
+        <div class="inspector-backdrop" id="inspector-backdrop" data-anim="overlay" hidden></div>
+        <aside class="inspector" id="inspector" data-anim="overlay" data-no-drag hidden></aside>
+      </div>
+    </section>
+  </div>
+
+  <div class="toast" id="toast" role="alert" data-anim="overlay" hidden></div>
+</main>
+
+<div class="ctx-menu" id="ctx-menu" role="menu" data-anim="overlay" data-no-drag hidden></div>
+
+<div class="popover-menu" id="filter-popover" role="menu" data-anim="overlay" data-no-drag hidden>
+  <div class="popover-section" id="filters"></div>
+  <div class="popover-groups" id="popover-groups" hidden></div>
+</div>
+<div class="popover-menu" id="sort-popover" role="menu" data-anim="overlay" data-no-drag hidden></div>
+
+<div class="drawer-backdrop" id="editor-backdrop" data-anim="overlay" hidden></div>
+<aside class="drawer" id="editor" role="dialog" aria-modal="true" aria-labelledby="ed-title" data-anim="overlay" data-no-drag hidden>
+  <div class="drawer-head">
+    <h2 id="ed-title"></h2>
+    <button class="icon small" id="ed-close" type="button">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+    </button>
+  </div>
+  <div class="drawer-body">
+    <label class="field" for="ed-name">
+      <span class="label plain"><span id="ed-name-label"></span></span>
+      <span class="entry"><input id="ed-name" type="text" autocomplete="off" spellcheck="false"></span>
+    </label>
+    <div class="norm-preview" id="ed-name-preview" hidden></div>
+
+    <div class="field-wrap" id="ed-value-wrap">
+      <label class="field" id="ed-value-field" for="ed-value">
+        <span class="label plain"><span id="ed-value-label"></span><span class="count" id="ed-value-count" aria-live="polite"></span></span>
+        <span class="entry" id="ed-value-entry">
+          <input id="ed-value" type="password" autocomplete="new-password" spellcheck="false">
+          <textarea id="ed-value-multi" class="masked" rows="3" spellcheck="false" hidden></textarea>
+          <button class="icon small gen-btn" id="ed-gen-btn" type="button" aria-haspopup="menu" aria-expanded="false">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/></svg>
+          </button>
+          <button class="icon small peek" id="ed-peek" type="button" aria-pressed="false">
+            <svg class="on" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
+            <svg class="off" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.7 5.1A10 10 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-2.2 3.1"/><path d="M6.6 6.6C3.8 8.4 2 12 2 12s3.6 7 10 7a9.7 9.7 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/><path d="m2 2 20 20"/></svg>
+          </button>
+        </span>
+      </label>
+      <div class="gen-menu" id="ed-gen-menu" role="menu" data-anim="overlay" hidden></div>
+      <div class="space-warn" id="ed-space-warn" hidden>
+        <span id="ed-space-warn-text"></span>
+        <button class="space-warn-btn" id="ed-space-trim" type="button"></button>
+      </div>
+    </div>
+
+    <label class="field" for="ed-purpose">
+      <span class="label plain"><span id="ed-purpose-label"></span></span>
+      <span class="entry"><input id="ed-purpose" type="text" autocomplete="off" spellcheck="false"></span>
+    </label>
+
+    <label class="field" for="ed-group">
+      <span class="label plain"><span id="ed-group-label"></span></span>
+      <span class="entry"><input id="ed-group" type="text" list="group-list" autocomplete="off" spellcheck="false"></span>
+    </label>
+    <datalist id="group-list"></datalist>
+
+    <div class="row">
+      <span id="ed-expiry-label"></span>
+      <div class="seg" id="ed-seg" role="radiogroup" aria-labelledby="ed-expiry-label"></div>
+    </div>
+
+    <div class="row">
+      <label id="ed-confirm-label" for="ed-confirm"></label>
+      <button class="switch" id="ed-confirm" type="button"></button>
+    </div>
+
+    <p class="error" id="ed-error" role="alert"></p>
+    <div class="overwrite-box" id="ed-overwrite-box" hidden>
+      <p id="ed-overwrite-msg"></p>
+      <div class="overwrite-actions">
+        <button class="btn compact" id="ed-overwrite-cancel" type="button"></button>
+        <button class="btn compact danger" id="ed-overwrite-confirm" type="button"></button>
+      </div>
+    </div>
+    <div class="overwrite-box dirty-box" id="ed-dirty-box" hidden>
+      <p id="ed-dirty-msg"></p>
+      <div class="overwrite-actions">
+        <button class="btn compact" id="ed-dirty-stay" type="button"></button>
+        <button class="btn compact danger" id="ed-dirty-discard" type="button"></button>
+      </div>
+    </div>
+  </div>
+  <div class="drawer-foot">
+    <span class="drawer-hint" id="ed-shortcut-hint" aria-hidden="true"></span>
+    <button class="btn compact" id="ed-cancel" type="button"></button>
+    <button class="btn compact cta" id="ed-save" type="button"></button>
+  </div>
+</aside>
+
+<div class="modal-backdrop" id="cmd-backdrop" data-anim="overlay" hidden></div>
+<div class="cmd-palette" id="cmd-palette" role="dialog" aria-modal="true" aria-labelledby="cmd-input" data-anim="overlay" data-no-drag hidden>
+  <div class="cmd-head">
+    <svg class="cmd-search-ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+    <input class="cmd-input" id="cmd-input" type="text" autocomplete="off" spellcheck="false">
+    <kbd class="kbd">Esc</kbd>
+  </div>
+  <div class="cmd-list" id="cmd-list" role="listbox"></div>
+  <div class="cmd-foot" id="cmd-foot"></div>
+</div>
+
+<div class="modal-backdrop" id="dupe-backdrop" data-anim="overlay" hidden></div>
+<div class="modal-card" id="dupe-modal" role="dialog" aria-modal="true" aria-labelledby="dupe-title" data-anim="overlay" data-no-drag hidden>
+  <div class="modal-head">
+    <div class="modal-head-text">
+      <h2 id="dupe-title"></h2>
+      <p class="modal-sub" id="dupe-sub"></p>
+    </div>
+    <button class="icon small" id="dupe-close" type="button">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+    </button>
+  </div>
+  <div class="modal-body" id="dupe-body"></div>
+  <div class="modal-foot" id="dupe-foot"></div>
+</div>
+
+<script>
+const req = /*__HUSHKEY_REQUEST__*/null;
+/*__HUSHKEY_SHARED__*/
+/*__HUSHKEY_MANAGE_I18N__*/
+/*__HUSHKEY_MANAGE_APP__*/
+</script>
+</body>
+</html>

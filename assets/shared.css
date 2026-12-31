@@ -1,0 +1,988 @@
+/* Hushkey Design System — Monolith */
+
+:root,
+html[data-theme="light"] {
+  --bg: #F7F6F3;
+  --bg-canvas: #F7F6F3;
+  --bg-void: #F7F6F3;
+  --rail: #F1F0EC;
+  --bg-rail: #F1F0EC;
+  --surface: #FFFFFF;
+  --bg-elevated: #FFFFFF;
+  --raised: #FFFFFF;
+  --elevated: #FFFFFF;
+  --well: #F3F2EE;
+  --sunken: #F0EFEA;
+  --bg-sunken: #F0EFEA;
+  --surface-well: #F3F2EE;
+  --glass-rail: #F1F0EC;
+  --glass-pane: #FFFFFF;
+  --glass-stage: #FFFFFF;
+  --glass-elevated: #FFFFFF;
+  --glass-sunken: #F3F2EE;
+  --glass-blur: none;
+
+  --hover: rgba(17, 17, 19, 0.04);
+  --row-hover: rgba(17, 17, 19, 0.04);
+  --bg-hover: rgba(17, 17, 19, 0.04);
+  --active: rgba(17, 17, 19, 0.068);
+  --bg-active: rgba(17, 17, 19, 0.068);
+
+  --ink: #111113;
+  --ink-2: #52525B;
+  --muted: #52525B;
+  --ink-3: #6E6E77;
+  --faint: #6E6E77;
+  --line: rgba(17, 17, 19, 0.085);
+  --hairline: rgba(17, 17, 19, 0.085);
+  --line-strong: rgba(17, 17, 19, 0.16);
+  --hairline-strong: rgba(17, 17, 19, 0.16);
+  --rim-top: inset 0 1px 0 rgba(255, 255, 255, 0.90);
+  --specular-top: inset 0 1px 0 rgba(255, 255, 255, 0.90);
+
+  /* Primary CTA (Editorial High-Contrast Monochrome) */
+  --primary: #111113;
+  --cta-bg: #111113;
+  --primary-hover: #232328;
+  --cta-hover: #232328;
+  --on-primary: #FFFFFF;
+  --cta-ink: #FFFFFF;
+  --cta-shadow: 0 1px 2px rgba(0, 0, 0, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+
+  /* Single Iconic Hardware Signal (Leica / Braun International Vermilion, <3%) */
+  --accent: #D93E14;
+  --signal: #D93E14;
+  --accent-text: #C2350F;
+  --signal-text: #C2350F;
+  --accent-soft: rgba(217, 62, 20, 0.085);
+  --signal-soft: rgba(217, 62, 20, 0.085);
+  --signal-border: rgba(217, 62, 20, 0.28);
+
+  /* Satin Brushed Brass (Warnings / Grants / Backup Notice) */
+  --brass: #946308;
+  --gold: #946308;
+  --warn: #946308;
+  --gold-bright: #B37B12;
+  --brass-soft: rgba(148, 99, 8, 0.09);
+  --gold-soft: rgba(148, 99, 8, 0.09);
+  --warn-soft: rgba(148, 99, 8, 0.09);
+  --brass-border: rgba(148, 99, 8, 0.26);
+  --gold-border: rgba(148, 99, 8, 0.26);
+  --warn-border: rgba(148, 99, 8, 0.26);
+
+  /* Monochrome Verified / OK */
+  --ok: #18181B;
+  --ok-soft: rgba(17, 17, 19, 0.06);
+  --ok-border: rgba(17, 17, 19, 0.18);
+
+  /* Precision Crimson (Destructive / Error) */
+  --danger: #C62828;
+  --danger-bg: #C62828;
+  --danger-hover: #AC1E1E;
+  --danger-soft: rgba(198, 40, 40, 0.09);
+  --danger-border: rgba(198, 40, 40, 0.28);
+  --danger-shadow: 0 1px 2px rgba(198, 40, 40, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+
+  /* Controls & Focus */
+  --focus: rgba(17, 17, 19, 0.44);
+  --focus-soft: rgba(17, 17, 19, 0.09);
+  --toggle-off: #D4D4D8;
+  --toggle-on: #111113;
+  --switch-thumb: #FFFFFF;
+  --switch-thumb-on: #FFFFFF;
+  --switch-on-bg: #111113;
+  --switch-on-glow: none;
+  --seg: #ECEBE6;
+  --seg-on: #FFFFFF;
+  --popover-bg: #FFFFFF;
+  --popover-shadow: 0 14px 36px -8px rgba(0, 0, 0, 0.14), 0 2px 6px rgba(0, 0, 0, 0.06);
+
+  --prompt-rule: transparent;
+
+  --sans-display: "Segoe UI Variable Display", "Segoe UI Variable", "PingFang SC", "Noto Sans SC", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  --sans: "Segoe UI Variable Text", "Segoe UI Variable", "PingFang SC", "Noto Sans SC", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  --display: var(--sans-display);
+  --mono: "Cascadia Mono", Consolas, ui-monospace, SFMono-Regular, Menlo, monospace;
+  --mono-strong: "Cascadia Mono", Consolas, ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --spring-detent: linear(0, 0.378 8.3%, 0.728 18.2%, 0.946 28.9%, 1.031 38.8%, 1.041 47.4%, 1.015 62.1%, 1.001 77.6%, 1);
+  --spring-latch: linear(0, 0.289 6.6%, 0.688 15.6%, 0.968 25.4%, 1.069 35.1%, 1.076 42.3%, 1.028 56.2%, 0.996 71.1%, 1.002 85.4%, 1);
+  --ease-iris: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-card-return: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-snap: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-settle: cubic-bezier(0.165, 0.84, 0.44, 1);
+  --ease-glide: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-micro: cubic-bezier(0.25, 0.46, 0.45, 0.94);
+
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #09090A;
+    --bg-canvas: #09090A;
+    --bg-void: #09090A;
+    --rail: #0C0C0E;
+    --bg-rail: #0C0C0E;
+    --surface: #101012;
+    --bg-elevated: #161619;
+    --raised: #161619;
+    --elevated: #161619;
+    --well: #0B0B0C;
+    --sunken: #0B0B0C;
+    --bg-sunken: #0B0B0C;
+    --surface-well: #0B0B0C;
+    --glass-rail: #0C0C0E;
+    --glass-pane: #101012;
+    --glass-stage: #101012;
+    --glass-elevated: #17171A;
+    --glass-sunken: #0B0B0C;
+    --glass-blur: none;
+
+    --hover: rgba(255, 255, 255, 0.045);
+    --row-hover: rgba(255, 255, 255, 0.045);
+    --bg-hover: rgba(255, 255, 255, 0.045);
+    --active: rgba(255, 255, 255, 0.078);
+    --bg-active: rgba(255, 255, 255, 0.078);
+
+    --ink: #F4F4F5;
+    --ink-2: #A1A1AA;
+    --muted: #A1A1AA;
+    --ink-3: #7D7D87;
+    --faint: #7D7D87;
+    --line: rgba(255, 255, 255, 0.078);
+    --hairline: rgba(255, 255, 255, 0.078);
+    --line-strong: rgba(255, 255, 255, 0.15);
+    --hairline-strong: rgba(255, 255, 255, 0.15);
+    --rim-top: inset 0 1px 0 rgba(255, 255, 255, 0.068);
+    --specular-top: inset 0 1px 0 rgba(255, 255, 255, 0.068);
+
+    /* Primary CTA (Machined Ceramic White on Matte Carbon) */
+    --primary: #F4F4F5;
+    --cta-bg: #F4F4F5;
+    --primary-hover: #FFFFFF;
+    --cta-hover: #FFFFFF;
+    --on-primary: #09090A;
+    --cta-ink: #09090A;
+    --cta-shadow: 0 1px 3px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.90);
+
+    /* Single Iconic Hardware Signal (Leica / Braun Vermilion) */
+    --accent: #FF4F1F;
+    --signal: #FF4F1F;
+    --accent-text: #FF6B42;
+    --signal-text: #FF6B42;
+    --accent-soft: rgba(255, 79, 31, 0.13);
+    --signal-soft: rgba(255, 79, 31, 0.13);
+    --signal-border: rgba(255, 79, 31, 0.34);
+
+    /* Satin Brushed Brass */
+    --brass: #D9A74A;
+    --gold: #D9A74A;
+    --warn: #D9A74A;
+    --gold-bright: #E8BA62;
+    --brass-soft: rgba(217, 167, 74, 0.12);
+    --gold-soft: rgba(217, 167, 74, 0.12);
+    --warn-soft: rgba(217, 167, 74, 0.12);
+    --brass-border: rgba(217, 167, 74, 0.30);
+    --gold-border: rgba(217, 167, 74, 0.30);
+    --warn-border: rgba(217, 167, 74, 0.30);
+
+    /* Monochrome Verified / OK */
+    --ok: #E4E4E7;
+    --ok-soft: rgba(255, 255, 255, 0.08);
+    --ok-border: rgba(255, 255, 255, 0.18);
+
+    /* Precision Crimson */
+    --danger: #F05252;
+    --danger-bg: #DC2626;
+    --danger-hover: #EF4444;
+    --danger-soft: rgba(240, 82, 82, 0.13);
+    --danger-border: rgba(240, 82, 82, 0.32);
+    --danger-shadow: 0 1px 3px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+
+    /* Controls & Focus */
+    --focus: rgba(244, 244, 245, 0.44);
+    --focus-soft: rgba(255, 255, 255, 0.09);
+    --toggle-off: #27272A;
+    --toggle-on: #F4F4F5;
+    --switch-thumb: #A1A1AA;
+    --switch-thumb-on: #09090A;
+    --switch-on-bg: #F4F4F5;
+    --switch-on-glow: none;
+    --seg: #141417;
+    --seg-on: #242429;
+    --popover-bg: #161619;
+    --popover-shadow: 0 18px 44px -8px rgba(0, 0, 0, 0.78), 0 0 0 1px rgba(255, 255, 255, 0.09);
+
+    color-scheme: dark;
+  }
+}
+
+html[data-theme="dark"] {
+  --bg: #09090A;
+  --bg-canvas: #09090A;
+  --bg-void: #09090A;
+  --rail: #0C0C0E;
+  --bg-rail: #0C0C0E;
+  --surface: #101012;
+  --bg-elevated: #161619;
+  --raised: #161619;
+  --elevated: #161619;
+  --well: #0B0B0C;
+  --sunken: #0B0B0C;
+  --bg-sunken: #0B0B0C;
+  --surface-well: #0B0B0C;
+  --glass-rail: #0C0C0E;
+  --glass-pane: #101012;
+  --glass-stage: #101012;
+  --glass-elevated: #17171A;
+  --glass-sunken: #0B0B0C;
+  --glass-blur: none;
+
+  --hover: rgba(255, 255, 255, 0.045);
+  --row-hover: rgba(255, 255, 255, 0.045);
+  --bg-hover: rgba(255, 255, 255, 0.045);
+  --active: rgba(255, 255, 255, 0.078);
+  --bg-active: rgba(255, 255, 255, 0.078);
+
+  --ink: #F4F4F5;
+  --ink-2: #A1A1AA;
+  --muted: #A1A1AA;
+  --ink-3: #7D7D87;
+  --faint: #7D7D87;
+  --line: rgba(255, 255, 255, 0.078);
+  --hairline: rgba(255, 255, 255, 0.078);
+  --line-strong: rgba(255, 255, 255, 0.15);
+  --hairline-strong: rgba(255, 255, 255, 0.15);
+  --rim-top: inset 0 1px 0 rgba(255, 255, 255, 0.068);
+  --specular-top: inset 0 1px 0 rgba(255, 255, 255, 0.068);
+
+  /* Primary CTA (Machined Ceramic White on Matte Carbon) */
+  --primary: #F4F4F5;
+  --cta-bg: #F4F4F5;
+  --primary-hover: #FFFFFF;
+  --cta-hover: #FFFFFF;
+  --on-primary: #09090A;
+  --cta-ink: #09090A;
+  --cta-shadow: 0 1px 3px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.90);
+
+  /* Single Iconic Hardware Signal (Leica / Braun Vermilion) */
+  --accent: #FF4F1F;
+  --signal: #FF4F1F;
+  --accent-text: #FF6B42;
+  --signal-text: #FF6B42;
+  --accent-soft: rgba(255, 79, 31, 0.13);
+  --signal-soft: rgba(255, 79, 31, 0.13);
+  --signal-border: rgba(255, 79, 31, 0.34);
+
+  /* Satin Brushed Brass */
+  --brass: #D9A74A;
+  --gold: #D9A74A;
+  --warn: #D9A74A;
+  --gold-bright: #E8BA62;
+  --brass-soft: rgba(217, 167, 74, 0.12);
+  --gold-soft: rgba(217, 167, 74, 0.12);
+  --warn-soft: rgba(217, 167, 74, 0.12);
+  --brass-border: rgba(217, 167, 74, 0.30);
+  --gold-border: rgba(217, 167, 74, 0.30);
+  --warn-border: rgba(217, 167, 74, 0.30);
+
+  /* Monochrome Verified / OK */
+  --ok: #E4E4E7;
+  --ok-soft: rgba(255, 255, 255, 0.08);
+  --ok-border: rgba(255, 255, 255, 0.18);
+
+  /* Precision Crimson */
+  --danger: #F05252;
+  --danger-bg: #DC2626;
+  --danger-hover: #EF4444;
+  --danger-soft: rgba(240, 82, 82, 0.13);
+  --danger-border: rgba(240, 82, 82, 0.32);
+  --danger-shadow: 0 1px 3px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+
+  /* Controls & Focus */
+  --focus: rgba(244, 244, 245, 0.44);
+  --focus-soft: rgba(255, 255, 255, 0.09);
+  --toggle-off: #27272A;
+  --toggle-on: #F4F4F5;
+  --switch-thumb: #A1A1AA;
+  --switch-thumb-on: #09090A;
+  --switch-on-bg: #F4F4F5;
+  --switch-on-glow: none;
+  --seg: #141417;
+  --seg-on: #242429;
+  --popover-bg: #161619;
+  --popover-shadow: 0 18px 44px -8px rgba(0, 0, 0, 0.78), 0 0 0 1px rgba(255, 255, 255, 0.09);
+
+  color-scheme: dark;
+}
+
+html {
+  background: var(--bg);
+  font-optical-sizing: auto;
+}
+
+/* Short prompt contextual hairline moods (calm -> transparent, amber -> brass, danger -> crimson). */
+body[data-prompt-mood="amber"] {
+  --prompt-rule: var(--brass);
+}
+body[data-prompt-mood="danger"] {
+  --prompt-rule: var(--danger);
+}
+
+* { box-sizing: border-box; }
+[hidden]:not([data-anim="overlay"]) { display: none !important; }
+input::-ms-reveal, input::-ms-clear { display: none; }
+
+body {
+  margin: 0;
+  background-color: var(--bg);
+  color: var(--ink);
+  font: 14px/1.5 var(--sans);
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  overflow: hidden;
+}
+
+/* Razor-sharp 2px architectural top hairline for short prompts. */
+.prompt-aura {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  pointer-events: none;
+  z-index: 2;
+  background: var(--prompt-rule);
+  transition: background-color 200ms var(--ease-iris), opacity 200ms var(--ease-iris);
+}
+body.native.unfocused .prompt-aura {
+  opacity: 0.55;
+}
+body.finished .prompt-aura {
+  opacity: 0;
+}
+
+/* Native frameless border: 4-sided fallback on Win10/non-DWM, single top specular line under Win11 DWM rounded corners. */
+body.native::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 9999;
+  border-radius: inherit;
+  transition: box-shadow 180ms var(--ease-micro), opacity 180ms var(--ease-micro);
+}
+html:not(.dwm-border) body.native::after {
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+html:not(.dwm-border) body.native.unfocused::after {
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+html.dwm-border body.native::after {
+  box-shadow: var(--specular-top);
+}
+html.dwm-border body.native.unfocused::after {
+  opacity: 0.45;
+}
+body.native.unfocused .from,
+body.native.unfocused .x {
+  opacity: 0.68;
+}
+
+/* Synchronized native entrance; immediate visibility in non-native browser windows. */
+main {
+  padding: 26px 28px 24px;
+  display: flex;
+  flex-direction: column;
+}
+main:not(.app-shell) {
+  position: relative;
+  z-index: 1;
+}
+body:not(.native) main {
+  animation: rise 220ms var(--ease-iris);
+}
+html.native-pending main {
+  opacity: 0;
+  transform: translateY(5px) scale(0.992);
+}
+html:not(.native-pending) main {
+  transition: opacity 200ms var(--ease-iris), transform 200ms var(--ease-iris);
+}
+
+/* Optical typography & secret-safe non-ligature monospace. */
+h1, h2, h3 {
+  text-rendering: optimizeLegibility;
+  font-kerning: normal;
+}
+html:lang(zh-CN) h1,
+html:lang(zh-CN) h2 {
+  letter-spacing: -0.008em;
+}
+.mono, code, pre, input, textarea, .value, .insp-plain-val, .code-input {
+  font-variant-ligatures: none;
+  font-feature-settings: "liga" 0, "calt" 0;
+}
+
+.from {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font: 500 12.5px/1.3 var(--sans);
+  color: var(--ink-2);
+  transition: opacity 180ms var(--ease-micro);
+}
+/* Machined 28px anodized hardware tile (monochrome, tinted crimson only in danger mood). */
+.from-badge {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  background: var(--elevated);
+  border: 1px solid var(--line-strong);
+  box-shadow: var(--rim-top);
+  color: var(--ink-2);
+  display: grid;
+  place-items: center;
+  transition: color 180ms var(--ease-iris), border-color 180ms var(--ease-iris), background-color 180ms var(--ease-iris);
+}
+body[data-prompt-mood="danger"] .from-badge {
+  color: var(--danger);
+  border-color: var(--danger-border);
+  background: var(--danger-soft);
+}
+.from svg { color: var(--ink-2); flex: none; }
+.from-badge svg { color: currentColor; }
+body.native .from { padding-right: 36px; }
+h1 {
+  margin: 12px 0 18px;
+  font: 600 18.5px/1.32 var(--sans-display);
+  letter-spacing: -0.022em;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  user-select: text;
+  max-height: 8.4em;
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+h1 code, .mono { font-family: var(--mono); font-size: .86em; letter-spacing: 0; }
+.sub { margin: -12px 0 18px; color: var(--ink-2); font-size: 13px; overflow-wrap: anywhere; user-select: text; }
+
+/* Precision recessed input well. */
+.field {
+  position: relative;
+  z-index: 1;
+  display: block;
+  background: var(--well);
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  padding: 9px 6px 4px 13px;
+  transition: border-color 140ms var(--ease-micro), box-shadow 140ms var(--ease-micro), background-color 140ms var(--ease-micro);
+}
+.field:focus-within,
+.field:has(.gen-menu:not([hidden])) {
+  z-index: 30;
+}
+.field + .field { margin-top: 10px; }
+.field:focus-within {
+  border-color: var(--ink);
+  box-shadow: 0 0 0 2px var(--focus-soft);
+}
+.label {
+  display: flex; align-items: center; gap: 10px; padding-right: 10px;
+  font: 500 12px/1.4 var(--mono); letter-spacing: 0.02em; color: var(--ink-2);
+}
+.label.plain { font-family: var(--sans); letter-spacing: 0; }
+.label span:first-child { overflow-wrap: anywhere; user-select: text; }
+.tag { font: 500 11.5px/1.4 var(--sans); color: var(--brass); white-space: nowrap; letter-spacing: 0; }
+.tag.group {
+  display: inline-flex; align-items: center;
+  padding: 1px 7px; border-radius: 5px;
+  background: var(--active);
+  border: 1px solid var(--line);
+  color: var(--ink-2); font: 500 11px/1.45 var(--mono);
+  max-width: 14em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.count { margin-left: auto; font: 400 11.5px/1.4 var(--sans); color: var(--ink-3); white-space: nowrap; letter-spacing: 0; font-variant-numeric: tabular-nums; }
+.entry { display: flex; align-items: center; }
+.entry.multi { align-items: flex-start; }
+.entry input, .entry textarea {
+  flex: 1; min-width: 0;
+  border: 0; outline: 0; background: transparent; color: var(--ink);
+  padding: 6px 0 8px;
+  font: 15.5px/1.4 var(--mono); letter-spacing: 0.02em;
+}
+.entry textarea {
+  resize: none;
+  font-size: 13.5px;
+  line-height: 1.5;
+  max-height: 9.5em;
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+.entry input[type="password"] { letter-spacing: 0.14em; }
+.entry textarea.masked { -webkit-text-security: disc; }
+.entry input::placeholder, .entry textarea::placeholder { color: var(--ink-3); letter-spacing: 0; font: 14.5px/1.4 var(--sans); }
+
+.icon {
+  flex: none; width: 34px; height: 34px; border: 0; background: none; color: var(--ink-3);
+  display: grid; place-items: center; cursor: pointer; border-radius: 6px;
+  transition:
+    color 130ms var(--ease-micro),
+    background-color 130ms var(--ease-micro),
+    transform 160ms var(--spring-detent);
+}
+.icon:hover { color: var(--ink); background: var(--hover); }
+.icon:active:not(:disabled) { transform: scale(0.94); transition-duration: 70ms; }
+.icon.small { width: 30px; height: 30px; border-radius: 6px; }
+.icon.danger:hover { color: var(--danger); }
+.peek .off { display: none; }
+.peek[aria-pressed="true"] .on { display: none; }
+.peek[aria-pressed="true"] .off { display: block; }
+.gen-btn:hover,
+.gen-btn[aria-expanded="true"] { color: var(--ink); background: var(--active); }
+.gen-btn .check-ico { display: none; }
+.gen-btn.generated { color: var(--ok); }
+.gen-btn.generated .spark-ico { display: none; }
+.gen-btn.generated .check-ico { display: block; }
+.error { margin: 8px 2px 0; color: var(--danger); font-size: 12.5px; }
+.error:empty { display: none; }
+
+/* Leading/trailing whitespace reminder (non-destructive: never strips silently). */
+.space-warn {
+  margin: 6px 2px 0;
+  padding: 6px 8px 6px 11px;
+  border-radius: 8px;
+  background: var(--brass-soft);
+  border: 1px solid var(--brass-border);
+  color: var(--brass);
+  font: 400 12px/1.4 var(--sans);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.space-warn-btn {
+  flex: none;
+  border: 1px solid var(--brass-border);
+  background: var(--elevated);
+  color: var(--brass);
+  font: 500 11.5px/1 var(--sans);
+  padding: 5px 9px;
+  border-radius: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 130ms var(--ease-micro), color 130ms var(--ease-micro), transform 160ms var(--spring-detent);
+}
+.space-warn-btn:hover { background: var(--brass-soft); color: var(--ink); }
+.space-warn-btn:active:not(:disabled) { transform: scale(0.96); transition-duration: 70ms; }
+
+/* Biometric Windows Hello inline handoff bar with razor-sharp 2px Leica Vermilion edge notch. */
+.hello-note {
+  position: relative;
+  margin-top: 14px;
+  padding: 8px 11px 8px 13px;
+  border-radius: 8px;
+  background: var(--elevated);
+  border: 1px solid var(--line-strong);
+  color: var(--ink-2);
+  font: 500 12px/1.42 var(--sans);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.hello-note::before {
+  content: "";
+  position: absolute;
+  left: -1px;
+  top: 7px;
+  bottom: 7px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--signal);
+}
+.hello-note svg {
+  flex: none;
+  color: var(--signal);
+}
+
+/* Precision random secret generator popover with discrete enter/exit transition. */
+.gen-wrap {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+}
+.gen-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 20;
+  min-width: 196px;
+  padding: 4px;
+  border-radius: 9px;
+  background: var(--popover-bg);
+  border: 1px solid var(--line-strong);
+  box-shadow: var(--popover-shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.gen-menu[data-anim="overlay"] {
+  opacity: 1;
+  transform: scale(1) translateY(0);
+  transform-origin: top right;
+  transition:
+    opacity 130ms var(--ease-iris),
+    transform 160ms var(--ease-iris),
+    display 130ms allow-discrete,
+    overlay 130ms allow-discrete;
+}
+.gen-menu[data-anim="overlay"][hidden] {
+  display: none;
+  opacity: 0;
+  transform: scale(0.97) translateY(-3px);
+  pointer-events: none;
+}
+@starting-style {
+  .gen-menu[data-anim="overlay"]:not([hidden]) {
+    opacity: 0;
+    transform: scale(0.97) translateY(-3px);
+  }
+}
+.gen-menu button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink);
+  font: 500 12.5px/1.25 var(--sans);
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 120ms var(--ease-micro), color 120ms var(--ease-micro);
+}
+.gen-menu button:hover { background: var(--hover); color: var(--ink); }
+.gen-menu .gen-meta { font: 400 11px/1 var(--mono); color: var(--ink-3); }
+
+/* A label on the left, a control on the right. */
+.row { margin-top: 16px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.row > span:first-child, .row > label:first-child { font-size: 13px; color: var(--ink-2); }
+.row > label:first-child { cursor: pointer; }
+
+/* Precision flat segmented rail + crisp sliding indicator. */
+.seg {
+  position: relative;
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 8px;
+  background: var(--seg);
+  border: 1px solid var(--line);
+}
+.seg button {
+  position: relative;
+  z-index: 1;
+  border: 0;
+  background: transparent;
+  color: var(--ink-2);
+  font: 500 12.5px/1 var(--sans);
+  padding: 7px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: color 140ms var(--ease-micro);
+  white-space: nowrap;
+}
+.seg button:hover { color: var(--ink); }
+.seg button[aria-checked="true"] {
+  background: var(--seg-on);
+  color: var(--ink);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08), 0 0 0 1px var(--line);
+}
+.seg.has-indicator button[aria-checked="true"] {
+  background: transparent;
+  box-shadow: none;
+}
+.seg-indicator {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 0;
+  pointer-events: none;
+  border-radius: 6px;
+  background: var(--seg-on);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08), 0 0 0 1px var(--line);
+  will-change: transform, width, height;
+  transition:
+    transform 240ms var(--spring-detent),
+    width 240ms var(--spring-detent),
+    height 240ms var(--spring-detent),
+    opacity 140ms ease;
+}
+.seg-indicator.no-anim {
+  transition: none !important;
+}
+
+/* Precision Leica / Dieter Rams hardware rocker switch. */
+.switch {
+  position: relative;
+  flex: none;
+  width: 36px;
+  height: 20px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  cursor: pointer;
+  padding: 0;
+  background: var(--toggle-off);
+  transition: background-color 180ms var(--ease-iris), border-color 180ms var(--ease-iris);
+}
+.switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  background: var(--switch-thumb);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.24);
+  transition:
+    transform 220ms var(--spring-detent),
+    width 160ms var(--spring-detent),
+    background-color 180ms var(--ease-micro);
+}
+.switch[aria-checked="true"] {
+  background: var(--switch-on-bg);
+  border-color: transparent;
+  box-shadow: var(--switch-on-glow);
+}
+.switch[aria-checked="true"]::after {
+  background: var(--switch-thumb-on);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.20);
+  transform: translateX(16px);
+}
+.switch:active:not(:disabled)::after { width: 17px; }
+.switch[aria-checked="true"]:active:not(:disabled)::after { transform: translateX(13px); }
+.switch.small { width: 30px; height: 18px; }
+.switch.small::after { width: 12px; height: 12px; }
+.switch.small[aria-checked="true"]::after { transform: translateX(12px); }
+.switch.small:active:not(:disabled)::after { width: 15px; }
+.switch.small[aria-checked="true"]:active:not(:disabled)::after { transform: translateX(9px); }
+
+/* Circular countdown ring for timed reveals & secrets. */
+.countdown-ring {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  transform: rotate(-90deg);
+  overflow: visible;
+}
+.countdown-ring .ring-track {
+  fill: none;
+  stroke: var(--line-strong);
+  stroke-width: 1.75;
+}
+.countdown-ring .ring-arc {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-dasharray: 43.9823;
+  stroke-dashoffset: 0;
+}
+.countdown-ring.draining .ring-arc {
+  stroke-dashoffset: 43.9823;
+}
+.plain-urgent {
+  color: var(--brass);
+}
+
+footer {
+  margin-top: 22px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  justify-content: flex-end;
+}
+.countdown-pill {
+  margin-right: auto;
+  font: 500 12px/1 var(--mono);
+  color: var(--brass);
+  font-variant-numeric: tabular-nums;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--brass-soft);
+  border: 1px solid var(--brass-border);
+}
+body.finished .countdown-pill { display: none; }
+
+/* Industrial hardware keys: solid monochrome contrast with clean 0.98 press detent. */
+.btn {
+  position: relative;
+  overflow: hidden;
+  font: 500 13.5px/1 var(--sans);
+  padding: 9px 16px;
+  border-radius: 7px;
+  cursor: pointer;
+  border: 1px solid var(--line-strong);
+  background: var(--elevated);
+  color: var(--ink);
+  box-shadow: var(--rim-top);
+  transition:
+    opacity 150ms var(--ease-micro),
+    background-color 140ms var(--ease-micro),
+    border-color 140ms var(--ease-micro),
+    color 140ms var(--ease-micro),
+    box-shadow 150ms var(--ease-micro),
+    transform 160ms var(--spring-detent);
+}
+.btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--ink) 4.5%, var(--elevated));
+  border-color: color-mix(in srgb, var(--ink) 26%, transparent);
+}
+.btn:active:not(:disabled) {
+  transform: scale(0.98);
+  transition-duration: 70ms;
+}
+.btn.primary {
+  background: var(--cta-bg);
+  color: var(--cta-ink);
+  border-color: transparent;
+  box-shadow: var(--cta-shadow);
+  min-width: 84px;
+}
+.btn.primary:hover:not(:disabled) {
+  background: var(--cta-hover);
+  border-color: transparent;
+}
+.btn.danger {
+  background: var(--danger-bg);
+  color: #FFFFFF;
+  border-color: transparent;
+  box-shadow: var(--danger-shadow);
+  min-width: 84px;
+}
+.btn.danger:hover:not(:disabled) {
+  background: var(--danger-hover);
+  border-color: transparent;
+}
+.btn.compact { font-size: 12.5px; padding: 7px 12px; border-radius: 6px; }
+.btn:disabled { opacity: 0.36; cursor: default; }
+button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.btn.primary:focus-visible {
+  outline: none;
+  box-shadow: var(--cta-shadow), 0 0 0 2px var(--bg), 0 0 0 4px var(--focus);
+}
+.btn.danger:focus-visible {
+  outline: none;
+  box-shadow: var(--danger-shadow), 0 0 0 2px var(--bg), 0 0 0 4px var(--danger);
+}
+
+/* Matte Carbon dark-mode keycap elevation for segmented indicators. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .seg-indicator,
+  :root:not([data-theme="light"]) .seg:not(.has-indicator) button[aria-checked="true"] {
+    box-shadow: var(--rim-top), 0 1px 3px rgba(0, 0, 0, 0.42), 0 0 0 1px var(--line-strong);
+  }
+}
+html[data-theme="dark"] .seg-indicator,
+html[data-theme="dark"] .seg:not(.has-indicator) button[aria-checked="true"] {
+  box-shadow: var(--rim-top), 0 1px 3px rgba(0, 0, 0, 0.42), 0 0 0 1px var(--line-strong);
+}
+
+/* Native dismiss X strictly above .done (10 > 3) so timed-out windows remain dismissible. */
+.x {
+  position: fixed; top: 12px; right: 12px; z-index: 10; width: 30px; height: 30px; border: 0; border-radius: 7px;
+  background: none; color: var(--ink-3); cursor: pointer; display: none; place-items: center;
+  transition: color 130ms var(--ease-micro), background-color 130ms var(--ease-micro), opacity 180ms var(--ease-micro), transform 160ms var(--spring-detent);
+}
+.sr-only {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+}
+.x:hover { color: var(--ink); background: var(--hover); }
+.x:active:not(:disabled) { transform: scale(0.94); transition-duration: 70ms; }
+body.native .x { display: grid; }
+
+/* The last half minute before the request gives up: crisp 2px brushed brass countdown bar. */
+.timer {
+  position: fixed; top: 0; left: 0; z-index: 4; width: 100%; height: 2px;
+  background: var(--brass);
+  transform-origin: left center; transition: transform 1s linear;
+}
+body.finished .timer { display: none; }
+
+/* Pure monochrome precision medallion (.done z-index 3 strictly below .x z-index 10). */
+.done {
+  position: fixed; inset: 0; z-index: 3;
+  background: var(--bg);
+  display: none; flex-direction: column; align-items: center; justify-content: center; gap: 5px;
+  text-align: center; padding: 24px;
+}
+.done-emblem {
+  position: relative;
+  width: 64px;
+  height: 64px;
+  margin-bottom: 10px;
+  display: grid;
+  place-items: center;
+}
+.done-ring {
+  position: absolute;
+  inset: 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  opacity: 0;
+  transform: scale(0.92);
+}
+.done-mark {
+  position: relative;
+  z-index: 2;
+  color: var(--ink);
+}
+.done > svg {
+  color: var(--ink);
+  margin-bottom: 10px;
+}
+.done.declined .done-mark,
+.done.declined > svg {
+  color: var(--ink-3);
+}
+.done.declined .done-ring {
+  display: none;
+}
+.done strong { font: 600 18.5px/1.3 var(--sans-display); letter-spacing: -0.022em; color: var(--ink); }
+.done span { font-size: 13px; color: var(--ink-2); max-width: 32em; overflow-wrap: anywhere; }
+body.finished .done { display: flex; animation: fade 180ms var(--ease-iris); }
+.done circle { stroke-dasharray: 124; stroke-dashoffset: 124; }
+.done path { stroke-dasharray: 42; stroke-dashoffset: 42; }
+body.finished .done circle { animation: draw 320ms var(--ease-iris) forwards; }
+body.finished .done path { animation: draw 200ms 130ms var(--ease-iris) forwards; }
+body.finished .done:not(.declined) .done-ring { animation: doneRing 420ms var(--ease-iris) forwards; }
+
+@keyframes draw { to { stroke-dashoffset: 0; } }
+@keyframes doneRing {
+  0% { opacity: 0.72; transform: scale(0.92); }
+  100% { opacity: 0; transform: scale(1.48); }
+}
+@keyframes fade { from { opacity: 0; } }
+@keyframes rise { from { opacity: 0; transform: translateY(5px) scale(0.992); } }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+  html.native-pending main { opacity: 1; transform: none; }
+  .done circle, .done path { stroke-dashoffset: 0; }
+  .done-ring { display: none; }
+}

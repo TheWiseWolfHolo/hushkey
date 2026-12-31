@@ -1,0 +1,712 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="/*__HUSHKEY_ICON__*/">
+<title>hushkey</title>
+<style>/*__HUSHKEY_CSS__*/
+  .uses-wrap { position: relative; margin: -6px 0 14px; }
+  .uses { display: flex; flex-direction: column; gap: 4px; max-height: 137px; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
+  body.reveal-mode .uses {
+    max-height: 280px; padding: 10px 12px; border-radius: 8px;
+    background: var(--well);
+    border: 1px solid var(--line-strong);
+  }
+  /* More secrets below the visible rows: the list fades out instead of ending on a clean edge. */
+  .uses-wrap.has-more::after {
+    content: ""; position: absolute; left: 0; right: 12px; bottom: 0; height: 30px; pointer-events: none;
+    background: linear-gradient(to bottom, transparent, var(--bg));
+  }
+  body.reveal-mode .uses-wrap.has-more::after {
+    left: 1px; right: 13px; bottom: 1px; border-radius: 0 0 7px 7px;
+    background: linear-gradient(to bottom, transparent, var(--well));
+  }
+  .uses div { display: flex; flex-wrap: wrap; column-gap: 10px; row-gap: 2px; align-items: baseline; font-size: 13px; color: var(--ink-2); min-width: 0; }
+  .uses .mono { color: var(--ink); font-weight: 600; overflow-wrap: anywhere; min-width: 0; }
+  .uses .note { font: 400 12.5px var(--sans); color: var(--ink-2); }
+  .uses .why { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; max-width: 100%; }
+  .env-wrap { position: relative; margin-top: 8px; }
+  .env-wrap.has-more::after {
+    content: ""; position: absolute; left: 1px; right: 13px; bottom: 1px; height: 28px; pointer-events: none;
+    border-radius: 0 0 7px 7px;
+    background: linear-gradient(to bottom, transparent, var(--well));
+  }
+  .env-box {
+    padding: 8px 12px; border-radius: 8px;
+    background: var(--well);
+    border: 1px solid var(--line-strong);
+    font: 12px/1.5 var(--mono); color: var(--ink-2);
+    max-height: 88px; overflow: auto; user-select: text;
+    scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent;
+  }
+  .scroll-cue {
+    position: absolute; left: 0; right: 12px; bottom: 0; height: 38px; padding: 0 0 5px; border: 0; cursor: pointer;
+    background: linear-gradient(to bottom, transparent, var(--bg) 62%);
+    color: var(--ink-2); font: 500 12px/1 var(--sans);
+    display: flex; align-items: flex-end; justify-content: center; gap: 5px;
+    z-index: 1;
+    transition: color 140ms var(--ease-micro);
+  }
+  .scroll-cue:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+  body.reveal-mode .uses-wrap .scroll-cue,
+  .env-wrap .scroll-cue {
+    left: 1px; right: 13px; bottom: 1px; border-radius: 0 0 7px 7px;
+    background: linear-gradient(to bottom, transparent, var(--well) 62%);
+  }
+  .env-box .env-row { overflow-wrap: anywhere; }
+  .env-box .env-key { color: var(--ink); font-weight: 600; }
+  .stdin-label { display: block; margin: 8px 0 4px; padding-top: 8px; border-top: 1px dashed var(--line-strong); font: 500 11px var(--sans); color: var(--ink-2); white-space: normal; }
+  .env-box mark { background: var(--danger-soft); color: var(--danger); border-radius: 4px; padding: 0 3px; font-size: .85em; }
+  pre {
+    margin: 0; padding: 12px 40px 12px 14px;
+    background: var(--well);
+    border: 1px solid var(--line-strong); border-radius: 8px;
+    font: 13px/1.55 var(--mono); color: var(--ink);
+    white-space: pre-wrap; overflow-wrap: anywhere;
+    /* The script sets the height limit in pixels; one relative to the window would move as the window is sized. */
+    max-height: 320px; overflow: auto; user-select: text;
+    scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent;
+    /* Show characters in the order they run, so right-to-left text cannot rearrange what the user reads. */
+    direction: ltr; unicode-bidi: bidi-override;
+  }
+  pre:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .cmd { position: relative; }
+  .copy-cmd {
+    position: absolute; top: 6px; right: 6px; z-index: 2;
+    width: 28px; height: 28px; border-radius: 6px;
+    background: var(--elevated);
+    border: 1px solid var(--line-strong); color: var(--ink-3); opacity: 0.86;
+    transition: opacity 140ms var(--ease-micro), color 140ms var(--ease-micro), background-color 140ms var(--ease-micro), border-color 140ms var(--ease-micro);
+  }
+  .cmd:hover .copy-cmd, .copy-cmd:focus-visible, .copy-cmd.copied { opacity: 1; }
+  .copy-cmd:hover { color: var(--ink); background: var(--surface); border-color: var(--ink-3); }
+  .copy-cmd .check-ico { display: none; }
+  .copy-cmd.copied { color: var(--ok); border-color: var(--ok-border); }
+  .copy-cmd.copied .copy-ico { display: none; }
+  .copy-cmd.copied .check-ico { display: block; }
+  /* Sits over the bottom edge of a command that runs past the box, until it has been read to the end. */
+  .cmd .more {
+    position: absolute; left: 1px; right: 13px; bottom: 1px; height: 52px; padding: 0 0 8px; border: 0; cursor: pointer;
+    border-radius: 0 0 0 7px; background: linear-gradient(to bottom, transparent, var(--well) 64%);
+    color: var(--brass); font: 500 12.5px/1 var(--sans);
+    display: flex; align-items: flex-end; justify-content: center; gap: 6px;
+    transition: color 140ms var(--ease-micro);
+  }
+  .cmd .more:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+  /* Razor-sharp Leica Vermilion inline code mark where an injected variable is read. */
+  pre .ref {
+    color: var(--signal-text);
+    font-weight: 600;
+    background: var(--signal-soft);
+    box-shadow: inset 0 0 0 1px var(--signal-border);
+    border-radius: 4px;
+    padding: 1px 4px;
+    margin: 0;
+  }
+  pre mark { background: var(--danger-soft); color: var(--danger); border-radius: 4px; padding: 0 3px; font-size: .85em; }
+  /* 450ms precision bottom-edge arming safety-latch bar. */
+  #approve {
+    min-width: 96px;
+    --arm-bar: var(--signal);
+    transition:
+      opacity 180ms var(--ease-settle),
+      background-color 140ms var(--ease-micro),
+      border-color 140ms var(--ease-micro),
+      color 140ms var(--ease-micro),
+      box-shadow 150ms var(--ease-micro),
+      transform 160ms var(--spring-detent);
+  }
+  #approve.danger {
+    --arm-bar: rgba(255, 255, 255, 0.92);
+  }
+  #approve::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 2px;
+    background: var(--arm-bar);
+    transform-origin: left center;
+    transform: scaleX(0);
+    pointer-events: none;
+    opacity: 0;
+  }
+  #approve:not([data-armed="true"]) { opacity: 0.52; }
+  #approve:not([data-armed="true"])::after {
+    opacity: 1;
+    animation: armSweep 450ms linear forwards;
+  }
+  #approve[data-armed="true"]::after {
+    transform: scaleX(1);
+    opacity: 0;
+    transition: opacity 200ms var(--ease-iris);
+  }
+  @keyframes armSweep {
+    from { transform: scaleX(0); }
+    to { transform: scaleX(1); }
+  }
+  .warn { margin: 10px 0 0; font-size: 12.5px; color: var(--danger); }
+  .warn:empty { display: none; }
+  .scope-warn {
+    margin: 10px 0 0; padding: 8px 11px; border-radius: 8px;
+    background: var(--brass-soft); border: 1px solid var(--brass-border);
+    color: var(--brass); font-size: 12.5px; line-height: 1.45;
+  }
+  .where { margin-top: 8px; font-size: 12px; color: var(--ink-3); display: flex; gap: 8px; min-width: 0; }
+  .where .mono { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+  .where mark { background: var(--danger-soft); color: var(--danger); border-radius: 4px; padding: 0 3px; font-size: .85em; }
+</style>
+</head>
+<body>
+<div class="prompt-aura" aria-hidden="true"></div>
+<button class="x" id="x" type="button"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+<main id="main">
+  <div class="from">
+    <span class="from-badge" aria-hidden="true">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m4 17 6-6-6-6"/><path d="M12 19h8"/></svg>
+    </span>
+    <span id="from"></span>
+  </div>
+  <h1 id="title"></h1>
+  <div class="uses-wrap" id="uses-wrap">
+    <div class="uses" id="uses"></div>
+    <button class="scroll-cue" id="uses-more" type="button" hidden>
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14"/><path d="m6 13 6 6 6-6"/></svg>
+      <span id="uses-more-label"></span>
+    </button>
+  </div>
+  <div class="cmd">
+    <pre id="command" tabindex="0"></pre>
+    <button class="icon small copy-cmd" id="copy-cmd" type="button" data-no-drag hidden>
+      <svg class="copy-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></svg>
+      <svg class="check-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5L20 7"/></svg>
+    </button>
+    <button class="more" id="more" type="button" hidden>
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14"/><path d="m6 13 6 6 6-6"/></svg>
+      <span id="more-label"></span>
+    </button>
+  </div>
+  <div class="env-wrap" id="env-wrap" hidden>
+    <div class="env-box" id="env-box" hidden></div>
+    <button class="scroll-cue" id="env-more" type="button" hidden>
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14"/><path d="m6 13 6 6 6-6"/></svg>
+      <span id="env-more-label"></span>
+    </button>
+  </div>
+  <div class="where" id="where"></div>
+  <p class="warn" id="warn" role="alert"></p>
+  <div class="row" id="scope-row">
+    <span id="always-label"></span>
+    <div class="seg" id="scope" role="radiogroup" aria-labelledby="always-label"></div>
+  </div>
+  <p class="warn scope-warn" id="scope-warn" hidden></p>
+  <p class="error" id="submit-error" role="alert"></p>
+  <div class="hello-note" id="hello-note" hidden>
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/><path d="M9 12a3 3 0 0 1 6 0v2"/><path d="M12 12v4"/></svg>
+    <span id="hello-note-text"></span>
+  </div>
+  <footer>
+    <button class="btn" id="decline" type="button"></button>
+    <button class="btn primary" id="approve" type="button"></button>
+  </footer>
+</main>
+<div class="done" role="status">
+  <div class="done-emblem" aria-hidden="true">
+    <div class="done-ring"></div>
+    <svg class="done-mark" width="44" height="44" viewBox="0 0 44 44" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="22" cy="22" r="19"/><path d="m14 22.5 5.5 5.5L30 17"/></svg>
+  </div>
+  <strong></strong>
+  <span></span>
+</div>
+<script>
+const req = /*__HUSHKEY_REQUEST__*/null;
+/*__HUSHKEY_SHARED__*/
+(() => {
+  const { $, zh } = hk;
+  const deleting = req.mode === "delete";
+  const revealing = req.mode === "reveal";
+  const needsUnlock = Boolean(req.needsUnlock) && !deleting;
+  const revealAll = revealing && req.scope === "all";
+  const revealCount = typeof req.count === "number" ? req.count : req.secrets.length;
+  const revealTarget = revealing && typeof req.target === "string" && req.target && req.target !== "stdout" ? req.target : "";
+  const t = zh ? {
+    from: (c, n) =>
+      deleting
+        ? `${c || "有程序"} 请求删除密钥`
+        : revealing
+          ? `${c || "hushkey CLI"} 请求以明文${revealTarget ? "导出" : "查看"}密钥`
+          : `${c || "有程序"} 想用${n > 1 ? ` ${n} 把` : ""}密钥运行命令`,
+    title: deleting
+      ? "确认删除这把密钥吗"
+      : revealing
+        ? revealAll
+          ? revealTarget
+            ? `以明文导出全部 ${revealCount} 条密钥`
+            : `以明文显示全部 ${revealCount} 条密钥`
+          : revealTarget
+            ? "以明文导出密钥"
+            : "以明文显示密钥"
+        : "允许运行这条命令吗",
+    scope: "放行范围",
+    once: "仅这一次",
+    shortWindow: "15 分钟",
+    hourWindow: "1 小时",
+    always: "永久",
+    in: "位于",
+    to: "写入文件",
+    file: "文件路径",
+    direct: "直接执行 (无 shell)",
+    postFailed: "请求未能提交，请重试",
+    revealWarn: revealTarget
+      ? "明文将写入上述文件，不会被加密，用完后请立即删除。"
+      : revealAll
+        ? `全部 ${revealCount} 条密钥将以明文输出到终端，不会被自动打码。`
+        : "该密钥将以明文输出到终端，不会被自动打码。",
+    tricky: (n) => `命令里有 ${n} 个看不见的字符，已标红，它们可能让命令看起来和实际执行的不一样。`,
+    scroll: "往下看完整条命令才能允许",
+    scrollUses: deleting ? "往下看完全部密钥才能删除" : revealing ? "往下看完全部密钥才能继续" : "往下看完全部密钥才能允许",
+    scrollEnv: "往下看完全部环境变量才能允许",
+    alwaysWarn: "将永久关闭这些密钥的「使用前问我」，后续任何命令都不再弹窗确认。",
+    approveAlways: "永久允许",
+    approveAlwaysHello: "永久允许并验证 Hello",
+    decline: revealing ? "取消" : "拒绝",
+    approve: deleting ? "删除" : revealing ? (revealTarget ? "确认导出明文" : "显示明文") : "允许",
+    approveHello: revealing ? (revealTarget ? "确认导出并验证 Hello" : "显示明文并验证 Hello") : "允许并验证 Hello",
+    helloNote: "密钥库当前已锁定，批准后将弹出 Windows Hello",
+    approved: deleting ? "已删除" : revealing ? (revealTarget ? "已导出" : "已显示") : "已允许",
+    declined: revealing ? "已取消" : "已拒绝",
+    close: "关闭",
+    copy: "复制命令",
+    copied: "已复制",
+    stdin: (n) => `标准输入（${n} 行），原样交给上面的命令`,
+  } : {
+    from: (c, n) =>
+      deleting
+        ? `${c || "A program"} wants to delete a secret`
+        : revealing
+          ? `${c || "hushkey CLI"} wants to ${revealTarget ? "export" : "reveal"} plaintext secrets`
+          : `${c || "A program"} wants to run a command with ${n > 1 ? `${n} secrets` : "a secret"}`,
+    title: deleting
+      ? "Delete this secret?"
+      : revealing
+        ? revealAll
+          ? revealTarget
+            ? `Export all ${revealCount} secrets in plaintext`
+            : `Show all ${revealCount} secrets in plaintext`
+          : revealTarget
+            ? "Export secret in plaintext"
+            : "Show secret in plaintext"
+        : "Allow this command?",
+    scope: "Allow for",
+    once: "Once",
+    shortWindow: "15 min",
+    hourWindow: "1 hour",
+    always: "Always",
+    in: "in",
+    to: "to",
+    file: "file path",
+    direct: "direct (no shell)",
+    postFailed: "Could not submit approval. Try again.",
+    revealWarn: revealTarget
+      ? "Plaintext secrets will be written unencrypted to this file. Delete it after use."
+      : revealAll
+        ? `All ${revealCount} secrets will be printed to the terminal in plaintext without redaction.`
+        : "This secret will be printed to the terminal in plaintext without redaction.",
+    tricky: (n) => `The command contains ${n} invisible character${n > 1 ? "s" : ""}, marked in red. They can make it read differently from what runs.`,
+    scroll: "Read to the end of the command to allow it",
+    scrollUses: deleting ? "Read the full secret list to delete" : revealing ? "Read the full secret list to continue" : "Read the full secret list to allow",
+    scrollEnv: "Read all environment variables to allow",
+    alwaysWarn: 'Turns off "ask before use" permanently for these secrets.',
+    approveAlways: "Allow always",
+    approveAlwaysHello: "Allow always & verify Hello",
+    decline: revealing ? "Cancel" : "Decline",
+    approve: deleting ? "Delete" : revealing ? (revealTarget ? "Export plaintext" : "Show plaintext") : "Allow",
+    approveHello: revealing ? (revealTarget ? "Export & verify Hello" : "Show & verify Hello") : "Allow & verify Hello",
+    helloNote: "Vault is locked — Windows Hello will confirm next",
+    approved: deleting ? "Deleted" : revealing ? (revealTarget ? "Exported" : "Shown") : "Allowed",
+    declined: revealing ? "Cancelled" : "Declined",
+    close: "Close",
+    copy: "Copy command",
+    copied: "Copied",
+    stdin: (n) => `stdin (${n} line${n > 1 ? "s" : ""}), piped to the command above`,
+  };
+  // Confirmations other than delete (rename, overwrite, export) reuse this layout with their own wording.
+  const custom = req.texts && typeof req.texts === "object" ? (zh ? req.texts.zh : req.texts.en) : null;
+  if (custom) {
+    if (custom.from) t.from = () => custom.from;
+    for (const key of ["title", "approve", "approved"]) if (custom[key]) t[key] = custom[key];
+  }
+
+  $("from").textContent = t.from(req.client, req.secrets.length);
+  $("title").textContent = t.title;
+  for (const secret of req.secrets) {
+    const row = document.createElement("div");
+    const name = document.createElement("span");
+    name.className = "mono selectable";
+    const vars = Array.isArray(secret.envVars) ? secret.envVars : [];
+    const files = Array.isArray(secret.fileVars) ? secret.fileVars : [];
+    const aliased = files.length > 0 || vars.some((v) => v !== secret.name);
+    if (aliased) {
+      // "KEY_FILE (file path) ← NAME": the note is prose, so it leaves the code font.
+      vars.forEach((v) => name.append(name.childNodes.length ? ", " : "", v));
+      for (const v of files) {
+        const note = document.createElement("span");
+        note.className = "note";
+        note.textContent = ` (${t.file})`;
+        name.append(name.childNodes.length ? ", " : "", v, note);
+      }
+      name.append(` ← ${secret.name}`);
+    } else name.textContent = secret.name;
+    row.append(name);
+    if (secret.purpose) {
+      const why = document.createElement("span");
+      why.className = "why";
+      why.textContent = secret.purpose;
+      why.title = secret.purpose;
+      row.append(why);
+    }
+    $("uses").append(row);
+  }
+
+  // Control and format characters (bidi overrides, zero-width spaces, and the like) can make a
+  // command read differently from what runs. Show each one as a visible code instead.
+  const hidden = /(?![\n\t])[\p{Cc}\p{Cf}\p{Zl}\p{Zp}ᅟᅠㅤﾠ]/u;
+  const reveal = (text, into) => {
+    let found = 0;
+    for (const part of text.split(new RegExp(`(${hidden.source})`, "u"))) {
+      if (!part) continue;
+      if (hidden.test(part)) {
+        found++;
+        const mark = document.createElement("mark");
+        mark.textContent = `U+${part.codePointAt(0).toString(16).toUpperCase().padStart(4, "0")}`;
+        into.append(mark);
+      } else into.append(part);
+    }
+    return found;
+  };
+
+  // Marks each place the command reads an injected variable. PowerShell and cmd ignore case in
+  // variable names; POSIX shells do not.
+  const markReferences = (root) => {
+    const names = [...new Set(req.secrets.flatMap((s) => [...(s.envVars || []), ...(s.fileVars || [])]))].filter((n) => /^\w+$/.test(n));
+    if (!names.length) return;
+    const any = names.sort((a, b) => b.length - a.length).join("|");
+    const loose = /^(pwsh|powershell|cmd)$/.test(req.shell || "");
+    const pattern = new RegExp(
+      String.raw`(\$env:(?:${any})\b|\$\{(?:env:)?(?:${any})\}|\$(?:${any})\b|!(?:${any})!|%(?:${any})%|os\.environ\[\s*\\?["'](?:${any})\\?["']\s*\]|os\.environ\.get\(\s*\\?["'](?:${any})\\?["']|os\.getenv\(\s*\\?["'](?:${any})\\?["']|process\.env\.(?:${any})\b|process\.env\[\s*\\?["'](?:${any})\\?["']\s*\]|(?:Get-Item|Get-Content)\s+(?:-Path\s+)?env:(?:${any})\b)`,
+      loose ? "gi" : "g",
+    );
+    for (const node of [...root.childNodes]) {
+      if (node.nodeType !== Node.TEXT_NODE) continue;
+      const parts = node.data.split(pattern);
+      if (parts.length < 2) continue;
+      node.replaceWith(...parts.map((part, i) => {
+        if (i % 2 === 0) return part;
+        const ref = document.createElement("span");
+        ref.className = "ref";
+        ref.textContent = part;
+        return ref;
+      }));
+    }
+  };
+
+  const maxHeight = Math.min(820, screen.availHeight - 80);
+  let tricky = 0;
+  const syncMood = (val) => {
+    const mood =
+      deleting || revealing || tricky > 0 || val === "always"
+        ? "danger"
+        : val === "15m" || val === "1h"
+          ? "amber"
+          : "";
+    if (mood) document.body.dataset.promptMood = mood;
+    else delete document.body.dataset.promptMood;
+    hk.setVaultMood(mood || "calm");
+  };
+  const approveLabel = (isAlways) => {
+    if (deleting) return t.approve;
+    if (revealing) return needsUnlock ? t.approveHello : t.approve;
+    if (isAlways) return needsUnlock ? t.approveAlwaysHello : t.approveAlways;
+    return needsUnlock ? t.approveHello : t.approve;
+  };
+  const scopeOptions = req.allowTemporaryGrants === false
+    ? [["once", t.once], ["always", t.always]]
+    : [["once", t.once], ["15m", t.shortWindow], ["1h", t.hourWindow], ["always", t.always]];
+  const updateScopeUi = (value, refit) => {
+    const isAlways = !deleting && !revealing && value === "always";
+    $("scope-warn").hidden = !isAlways;
+    $("scope-warn").textContent = isAlways ? t.alwaysWarn : "";
+    if (!deleting && !revealing) $("approve").textContent = approveLabel(isAlways);
+    syncMood(value);
+    if (refit && hk.isNative) hk.fit(480, maxHeight);
+  };
+  $("always-label").textContent = t.scope;
+  const scope = hk.segmented($("scope"), scopeOptions, "once", (value) => updateScopeUi(value, true));
+
+  $("decline").textContent = t.decline;
+  $("approve").textContent = approveLabel(false);
+  if (needsUnlock) {
+    $("hello-note-text").textContent = t.helloNote;
+    $("hello-note").hidden = false;
+  }
+  $("x").setAttribute("aria-label", t.close);
+  hk.setCloseTitle(t.declined);
+
+  const formatArgv = (argv) => argv.map((arg) => (/^[\w@%+=:,./\\-]+$/u.test(arg) ? arg : JSON.stringify(arg))).join(" ");
+
+  if (deleting) {
+    $("command").hidden = true;
+    $("where").hidden = true;
+    $("scope-row").hidden = true;
+    $("approve").className = "btn danger";
+  } else if (revealing) {
+    document.body.classList.add("reveal-mode");
+    $("command").hidden = true;
+    $("scope-row").hidden = true;
+    $("approve").className = "btn danger";
+    if (revealTarget) {
+      const label = document.createElement("span");
+      label.textContent = t.to;
+      const target = document.createElement("span");
+      target.className = "mono";
+      target.dir = "rtl";
+      target.append("⁦");
+      tricky += reveal(revealTarget, target);
+      target.append("⁩");
+      target.title = revealTarget;
+      $("where").append(label, target);
+    } else {
+      $("where").hidden = true;
+    }
+    $("warn").textContent = t.revealWarn;
+  } else {
+    const hasArgv = Array.isArray(req.argv) && req.argv.length > 0;
+    const commandText = (req.command || (hasArgv ? formatArgv(req.argv) : "")).replace(/\r\n/g, "\n");
+    tricky = reveal(commandText, $("command"));
+    let copyPayload = commandText;
+    if (typeof req.stdin === "string") {
+      // What is piped in can be the whole program (`python -`), so it goes in the same box as the
+      // command and under the same read-to-the-end rule.
+      const stdinText = req.stdin.replace(/\r\n/g, "\n");
+      copyPayload = commandText ? `${commandText}\n${stdinText}` : stdinText;
+      const label = document.createElement("span");
+      label.className = "stdin-label";
+      label.id = "stdin-label";
+      label.textContent = t.stdin(stdinText.split("\n").length);
+      $("command").append(label);
+      tricky += reveal(stdinText, $("command"));
+    }
+    markReferences($("command"));
+    const copyBtn = $("copy-cmd");
+    if (copyBtn && copyPayload) {
+      copyBtn.hidden = false;
+      copyBtn.setAttribute("aria-label", t.copy);
+      copyBtn.title = t.copy;
+      let copyTimer = null;
+      copyBtn.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") e.stopPropagation();
+      });
+      copyBtn.addEventListener("click", async (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        let ok = false;
+        try {
+          if (navigator.clipboard?.writeText) {
+            await navigator.clipboard.writeText(copyPayload);
+            ok = true;
+          }
+        } catch {}
+        if (!ok) {
+          try {
+            const ta = document.createElement("textarea");
+            ta.value = copyPayload;
+            ta.setAttribute("readonly", "");
+            ta.style.cssText = "position:fixed;left:-9999px;top:0;opacity:0;";
+            document.body.append(ta);
+            ta.select();
+            ok = document.execCommand("copy");
+            ta.remove();
+          } catch {}
+        }
+        if (ok) {
+          copyBtn.classList.add("copied");
+          copyBtn.setAttribute("aria-label", t.copied);
+          copyBtn.title = t.copied;
+          clearTimeout(copyTimer);
+          copyTimer = setTimeout(() => {
+            copyBtn.classList.remove("copied");
+            copyBtn.setAttribute("aria-label", t.copy);
+            copyBtn.title = t.copy;
+          }, 1500);
+        }
+      });
+    }
+    const envEntries = req.env && typeof req.env === "object" ? Object.entries(req.env) : [];
+    if (envEntries.length > 0) {
+      const box = $("env-box");
+      $("env-wrap").hidden = false;
+      box.hidden = false;
+      for (const [k, v] of envEntries) {
+        const line = document.createElement("div");
+        line.className = "env-row";
+        const keySpan = document.createElement("span");
+        keySpan.className = "env-key";
+        tricky += reveal(String(k), keySpan);
+        line.append(keySpan, "=");
+        tricky += reveal(String(v), line);
+        box.append(line);
+      }
+    }
+    const runnerLabel = req.shell || (hasArgv ? t.direct : "");
+    if (runnerLabel || req.cwd) {
+      if (runnerLabel) {
+        const shell = document.createElement("span");
+        shell.textContent = runnerLabel;
+        $("where").append(shell);
+      }
+      if (req.cwd) {
+        const label = document.createElement("span");
+        label.textContent = t.in;
+        // Right-to-left so a long path is cut at its start and the folder name stays visible;
+        // the isolate marks keep the path itself in its own order.
+        const cwd = document.createElement("span");
+        cwd.className = "mono";
+        cwd.dir = "rtl";
+        cwd.append("⁦");
+        tricky += reveal(req.cwd, cwd);
+        cwd.append("⁩");
+        cwd.title = req.cwd;
+        $("where").append(label, cwd);
+      }
+    } else {
+      $("where").hidden = true;
+    }
+  }
+
+  const ARM_MS = 450;
+  let armed = false;
+  let sending = false;
+  const approve = async () => {
+    if (!armed || $("approve").disabled || hk.finished) return;
+    sending = true;
+    $("approve").disabled = true;
+    $("submit-error").textContent = "";
+    try {
+      await hk.call("approve", revealing || deleting ? {} : { always: scope.value === "always", remember: scope.value });
+      if (req.needsUnlock) {
+        hk.close();
+      } else {
+        hk.finish("ok", t.approved, "", 600);
+      }
+    } catch (err) {
+      sending = false;
+      $("approve").disabled = !armed || gated();
+      $("submit-error").textContent = err?.message && err.message !== "failed" ? err.message : t.postFailed;
+    }
+  };
+  $("approve").addEventListener("click", approve);
+  $("decline").addEventListener("click", () => hk.decline(t.declined));
+
+  // Any scrollable box (command, environment variables, secret list) taller than its viewport has
+  // to be read to its end before Allow works, so nothing can hide below the fold. The limit is
+  // fixed in pixels up front: the window is sized to the page after this runs, and a limit that
+  // moved with it would lock a command that ends up fully visible.
+  const pre = $("command");
+  const more = $("more");
+  const uses = $("uses");
+  const usesWrap = $("uses-wrap");
+  const usesMore = $("uses-more");
+  const envBox = $("env-box");
+  const envWrap = $("env-wrap");
+  const envMore = $("env-more");
+  const cap = Math.round(Math.min(320, Math.max(140, screen.availHeight * 0.34)));
+  pre.style.maxHeight = `${cap}px`;
+  $("more-label").textContent = t.scroll;
+  $("uses-more-label").textContent = t.scrollUses;
+  $("env-more-label").textContent = t.scrollEnv;
+  const seen = { command: false, env: false, uses: false };
+  const isOverflow = (el, active) => active && el.scrollHeight > el.clientHeight + 1;
+  const atEnd = (el) => el.scrollTop + el.clientHeight >= el.scrollHeight - 2;
+  const cmdOverflow = () => isOverflow(pre, !deleting && !revealing);
+  const envOverflow = () => isOverflow(envBox, !envBox.hidden);
+  const usesOverflow = () => isOverflow(uses, !usesWrap.hidden);
+  const overflowing = () => cmdOverflow() || envOverflow() || usesOverflow();
+  const cmdGated = () => cmdOverflow() && !seen.command;
+  const envGated = () => envOverflow() && !seen.env;
+  const usesGated = () => usesOverflow() && !seen.uses;
+  const gated = () => cmdGated() || envGated() || usesGated();
+  const sync = () => {
+    usesWrap.classList.toggle("has-more", !usesWrap.hidden && uses.scrollTop + uses.clientHeight < uses.scrollHeight - 2);
+    envWrap.classList.toggle("has-more", !envBox.hidden && envBox.scrollTop + envBox.clientHeight < envBox.scrollHeight - 2);
+    if (hk.finished || sending) return;
+    if (cmdOverflow() && atEnd(pre)) seen.command = true;
+    if (envOverflow() && atEnd(envBox)) seen.env = true;
+    if (usesOverflow() && atEnd(uses)) seen.uses = true;
+    more.hidden = !cmdGated();
+    envMore.hidden = !envGated();
+    usesMore.hidden = !usesGated();
+    $("approve").disabled = !armed || gated();
+  };
+  pre.addEventListener("scroll", sync);
+  envBox.addEventListener("scroll", sync);
+  uses.addEventListener("scroll", sync);
+  window.addEventListener("resize", sync);
+  // Wheel, scrollbar and keyboard all work; this is the one-click way down, a screenful at a time.
+  more.addEventListener("click", () => pre.scrollBy({ top: Math.max(40, pre.clientHeight - 48), behavior: "smooth" }));
+  envMore.addEventListener("click", () => envBox.scrollBy({ top: Math.max(36, envBox.clientHeight - 28), behavior: "smooth" }));
+  usesMore.addEventListener("click", () => uses.scrollBy({ top: Math.max(40, uses.clientHeight - 36), behavior: "smooth" }));
+
+  // Enter approves only an ordinary command shown in full. Deletions, plaintext reveals, hidden
+  // characters and commands that need scrolling take an explicit click, and start focused on Decline.
+  const careful = () => deleting || revealing || tricky > 0 || overflowing();
+  syncMood(scope.value);
+  if (tricky > 0) $("warn").textContent = revealing ? `${t.tricky(tricky)} ${t.revealWarn}` : t.tricky(tricky);
+  else if (custom && custom.warn) $("warn").textContent = custom.warn;
+
+  // Decide before the first frame, so Enter cannot allow a command in the moment before the window is sized.
+  sync();
+  const lockedAtFirst = gated();
+  hk.keys(() => (careful() ? null : approve()), () => hk.decline(t.declined));
+  if (careful()) $("decline").focus();
+
+  const focusQuiet = (el) => {
+    try { el.focus({ focusVisible: false }); } catch { el.focus(); }
+  };
+
+  // Arm Allow after 450ms so focus stealing while the user is typing cannot accept a stray Enter or click.
+  setTimeout(() => {
+    armed = true;
+    $("approve").dataset.armed = "true";
+    sync();
+    if (!careful() && !hk.finished && (document.activeElement === document.body || document.activeElement === null)) {
+      focusQuiet($("approve"));
+    }
+  }, ARM_MS);
+
+  hk.fit(480, maxHeight).then(async () => {
+    // With many secrets the page can outgrow the screen. Give the command box less room, then
+    // the list of secrets, rather than lose the buttons below the edge.
+    let clipped = Math.ceil($("main").scrollHeight - window.innerHeight);
+    if (clipped > 0) {
+      if (!deleting && !revealing) {
+        const fromCommand = Math.min(clipped, cap - 96);
+        pre.style.maxHeight = `${cap - fromCommand}px`;
+        clipped -= fromCommand;
+      }
+      if (clipped > 0) $("uses").style.maxHeight = `${Math.max(44, $("uses").clientHeight - clipped)}px`;
+      await hk.fit(480, maxHeight);
+      scrollTo(0, 0);
+    }
+    sync();
+    // The narrower first layout wrapped more lines; if everything fits after all, Enter may allow again.
+    if (armed && !careful() && (document.activeElement === document.body || (lockedAtFirst && document.activeElement === $("decline")))) {
+      focusQuiet($("approve"));
+    }
+  });
+})();
+</script>
+</body>
+</html>
