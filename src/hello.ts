@@ -13,13 +13,14 @@ import { zeroize } from "./pqc.js";
 // bytes, so the master key can be recovered with a gesture and not without one.
 
 export type HelloStatus = "ok" | "missing" | "cancelled" | "unavailable" | "failed";
+export type HelloAction = "status" | "create" | "create-verify" | "sign" | "delete";
 export interface HelloReply {
   status: HelloStatus;
   signature?: string;
   detail?: string;
 }
 export type HelloHelper = (
-  action: "status" | "create" | "sign" | "delete",
+  action: HelloAction,
   name: string,
   challenge?: Buffer,
   signal?: AbortSignal,
@@ -44,27 +45,62 @@ function helloUiPrefsPath(): string {
   return join(dir, "ui-prefs.json");
 }
 
-function readHelloThemePref(): "light" | "dark" | undefined {
+function parseLangTag(raw: unknown): "zh" | "en" | undefined {
+  if (typeof raw !== "string") return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed || /^auto$/i.test(trimmed)) return undefined;
+  if (/^zh/i.test(trimmed)) return "zh";
+  if (/^en/i.test(trimmed)) return "en";
+  return undefined;
+}
+
+function readHelloUiPrefsRaw(): Record<string, unknown> | undefined {
   try {
     const raw = JSON.parse(readFileSync(helloUiPrefsPath(), "utf8")) as Record<string, unknown>;
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
-    return raw.theme === "light" || raw.theme === "dark" ? raw.theme : undefined;
+    return raw;
   } catch {
     return undefined;
   }
 }
 
-/** Builds CLI arguments for `hushkey-window hello ...`, forwarding `--reason` and explicit `--theme`. */
+function readHelloThemePref(): "light" | "dark" | undefined {
+  const raw = readHelloUiPrefsRaw();
+  return raw?.theme === "light" || raw?.theme === "dark" ? raw.theme : undefined;
+}
+
+function readHelloLangPref(): "zh" | "en" | undefined {
+  const fromEnv = parseLangTag(process.env.HUSHKEY_LANG);
+  if (fromEnv) return fromEnv;
+  const raw = readHelloUiPrefsRaw();
+  return raw?.lang === "zh" || raw?.lang === "en" ? raw.lang : undefined;
+}
+
+/** Resolves effective UI language (`"zh"` or `"en"`) from `HUSHKEY_LANG`, `ui-prefs.json`, or OS locale. */
+export function resolveHelloLang(): "zh" | "en" {
+  const explicit = readHelloLangPref();
+  if (explicit) return explicit;
+  try {
+    const locale = Intl.DateTimeFormat().resolvedOptions().locale ?? "";
+    if (/^zh/i.test(locale)) return "zh";
+  } catch {
+    // Fall through to env locale variables.
+  }
+  const envLocale = process.env.LC_ALL || process.env.LC_MESSAGES || process.env.LANG || "";
+  return /^zh/i.test(envLocale) ? "zh" : "en";
+}
+
+/** Builds CLI arguments for `hushkey-window hello ...`, forwarding `--reason`, `--theme`, and `--lang`. */
 export function buildHelloArgs(
-  action: "status" | "create" | "sign" | "delete",
+  action: HelloAction,
   name: string,
   challenge?: Buffer,
   reason?: string,
-  options?: { parentPid?: number | undefined; theme?: string | undefined },
+  options?: { parentPid?: number | undefined; theme?: string | undefined; lang?: string | undefined },
 ): string[] {
   const parentPid = options?.parentPid ?? process.pid;
   const args = ["hello", action, name, ...(challenge ? [challenge.toString("hex")] : []), "--parent-pid", String(parentPid)];
-  if (action === "create" || action === "sign") {
+  if (action === "create" || action === "create-verify" || action === "sign") {
     if (reason?.trim()) {
       const cleanReason = reason.replace(/[\x00-\x1f\x7f]+/g, " ").trim().slice(0, 120).trim();
       if (cleanReason) args.push("--reason", cleanReason);
@@ -72,6 +108,13 @@ export function buildHelloArgs(
     const theme = options && "theme" in options ? options.theme : readHelloThemePref();
     if (theme === "light" || theme === "dark") {
       args.push("--theme", theme);
+    }
+    const lang =
+      options && "lang" in options
+        ? parseLangTag(options.lang)
+        : readHelloLangPref() ?? (options === undefined ? resolveHelloLang() : undefined);
+    if (lang === "zh" || lang === "en") {
+      args.push("--lang", lang);
     }
   }
   return args;
@@ -102,9 +145,12 @@ const nativeHelper: HelloHelper = (action, name, challenge, signal, reason) =>
   });
 
 let helper = nativeHelper;
+let helperSupportsCreateVerify = true;
 /** Replaces the Windows Hello helper; for tests. */
 export function setHelloHelper(replacement?: HelloHelper): void {
   helper = replacement ?? nativeHelper;
+  helperSupportsCreateVerify =
+    replacement === undefined || Function.prototype.toString.call(replacement).includes("create-verify");
 }
 
 /** Returns 2 for `hello2.` (HKDF-SHA-512), 1 for legacy `hello1.` (HKDF-SHA-256), or 0 otherwise. */
@@ -174,11 +220,32 @@ export async function signWithHello(
   return reply.signature;
 }
 
+const NON_REPEATABLE_MSG =
+  "This device's Windows Hello key does not give repeatable signatures, so it cannot lock the vault. Nothing was changed.";
+
 /**
  * Creates a Windows Hello key and signs the same challenge a second time to verify repeatability.
+ * Uses unified `create-verify` when supported by the helper, falling back to `create` + `sign`.
  * Deletes the key and throws if the two signatures differ.
  */
 export async function createAndVerifyHello(name: string, challenge: Buffer, reason?: string, signal?: AbortSignal): Promise<string> {
+  if (helperSupportsCreateVerify) {
+    if (signal?.aborted) throw new Error(describe({ status: "cancelled" }));
+    const unified = await helper("create-verify", name, challenge, signal, reason);
+    if (signal?.aborted) throw new Error(describe({ status: "cancelled" }));
+    if (unified.status === "ok" && unified.signature) {
+      return unified.signature;
+    }
+    const fallbackToTwoStep =
+      unified.status === "failed" && /unknown action|unsupported|usage:/i.test(unified.detail ?? "");
+    if (!fallbackToTwoStep) {
+      if (unified.status === "failed" && /repeat/i.test(unified.detail ?? "")) {
+        await helper("delete", name).catch(() => {});
+        throw new Error(NON_REPEATABLE_MSG);
+      }
+      throw new Error(describe(unified));
+    }
+  }
   const first = await signWithHello("create", name, challenge, signal, reason);
   let second: string;
   try {
@@ -189,7 +256,7 @@ export async function createAndVerifyHello(name: string, challenge: Buffer, reas
   }
   if (first !== second) {
     await helper("delete", name).catch(() => {});
-    throw new Error("This device's Windows Hello key does not give repeatable signatures, so it cannot lock the vault. Nothing was changed.");
+    throw new Error(NON_REPEATABLE_MSG);
   }
   return first;
 }

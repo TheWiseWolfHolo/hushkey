@@ -1,5 +1,5 @@
 param(
-    [string]$InstallDir = $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA 'Programs\Hushkey' } else { Join-Path $HOME 'AppData\Local\Programs\Hushkey' }),
+    [string]$InstallDir = '',
     [switch]$RebuildNative,
     [switch]$CleanRustTarget,
     # Installs without running the test suite first. For emergencies only.
@@ -206,7 +206,52 @@ public static class HushkeyShellNotify {
     }
 }
 
+function Resolve-DefaultInstallDir([string]$RepoRootPath) {
+    $hardenedDefault = 'D:\Program Files\Hushkey'
+    $normalizedRepo = [System.IO.Path]::GetFullPath($RepoRootPath).TrimEnd('\')
+    try {
+        $npmPrefixRaw = (& npm prefix -g 2>$null | Out-String).Trim()
+        $global:LASTEXITCODE = 0
+        if ($npmPrefixRaw) {
+            $globalLink = Join-Path $npmPrefixRaw 'node_modules\hushkey'
+            if (Test-Path -LiteralPath $globalLink) {
+                $linkItem = Get-Item -LiteralPath $globalLink -Force
+                $rawTarget = ($linkItem.Target | Select-Object -First 1)
+                if ($rawTarget) {
+                    $resolvedTarget = if ([System.IO.Path]::IsPathRooted($rawTarget)) {
+                        $rawTarget
+                    } else {
+                        Join-Path (Split-Path -Parent $globalLink) $rawTarget
+                    }
+                    $fullTarget = [System.IO.Path]::GetFullPath($resolvedTarget)
+                    if (
+                        (Test-Path -LiteralPath $fullTarget -PathType Container) -and
+                        ($fullTarget.TrimEnd('\') -ine $normalizedRepo) -and
+                        (
+                            (Test-Path -LiteralPath (Join-Path $fullTarget 'installation.json')) -or
+                            (Test-Path -LiteralPath (Join-Path $fullTarget 'package.json'))
+                        )
+                    ) {
+                        return $fullTarget
+                    }
+                }
+            }
+        }
+    } catch {
+        $global:LASTEXITCODE = 0
+    }
+    if (Test-Path -LiteralPath (Join-Path $hardenedDefault 'installation.json')) {
+        return $hardenedDefault
+    }
+    return $hardenedDefault
+}
+
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+if (-not $PSBoundParameters.ContainsKey('InstallDir') -or [string]::IsNullOrWhiteSpace($InstallDir)) {
+    $InstallDir = Resolve-DefaultInstallDir -RepoRootPath $RepoRoot
+} else {
+    $InstallDir = [System.IO.Path]::GetFullPath($InstallDir)
+}
 $NativeExeSrc = Join-Path $RepoRoot 'native\target\release\hushkey-window.exe'
 $LocalBinExe = Join-Path $RepoRoot 'bin\hushkey-window.exe'
 $InstalledBinDir = Join-Path $InstallDir 'bin'
@@ -300,13 +345,42 @@ try {
     New-Item -ItemType Directory -Path (Join-Path $RepoRoot 'bin') -Force | Out-Null
 
     # Stop any running Hushkey tray host cleanly before replacing the native binary.
-    if (Test-Path -LiteralPath $InstalledBinExe) {
+    $wasTrayRunning = $false
+    $stoppedRunningTray = $false
+    $trayProbeMutex = $null
+    try {
+        if ([System.Threading.Mutex]::TryOpenExisting('Local\HushkeyTrayHost', [ref]$trayProbeMutex)) {
+            $wasTrayRunning = $true
+        }
+    } catch {
+        $wasTrayRunning = $false
+    } finally {
+        if ($null -ne $trayProbeMutex) {
+            $trayProbeMutex.Dispose()
+            $trayProbeMutex = $null
+        }
+    }
+    $stopTrayHelper = if (Test-Path -LiteralPath $InstalledBinExe) { $InstalledBinExe } else { $ChosenNativeExe }
+    if ($stopTrayHelper -and (Test-Path -LiteralPath $stopTrayHelper)) {
         try {
-            $null = '' | & $InstalledBinExe --stop-tray 2>$null
+            $null = '' | & $stopTrayHelper --stop-tray 2>$null
+            if ($wasTrayRunning) {
+                $afterProbe = $null
+                try {
+                    if (-not [System.Threading.Mutex]::TryOpenExisting('Local\HushkeyTrayHost', [ref]$afterProbe)) {
+                        $stoppedRunningTray = $true
+                    }
+                } finally {
+                    if ($null -ne $afterProbe) { $afterProbe.Dispose() }
+                }
+            }
         } catch {
             # Older binary versions may not recognize --stop-tray; ignore cleanly.
         }
         $global:LASTEXITCODE = 0
+    }
+    if ($stoppedRunningTray) {
+        Write-Host "[hushkey] Note: stopped running Hushkey tray host before replacing binary (not auto-restarted from installer)."
     }
 
     # Keep a lightweight local copy for dev/test and already-open MCP sessions before cleaning native/target

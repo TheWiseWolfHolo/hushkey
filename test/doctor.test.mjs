@@ -225,10 +225,16 @@ test("updateMany is atomic with metadata fast-path, dryRun preview skips Hello w
     vault.relock();
     signCalls = 0;
     seenReasons.length = 0;
-    const bk = await handlers.backup({ mode: "passphrase", passphrase: "test-backup-passphrase" });
-    assert.equal(signCalls, 1);
-    assert.match(seenReasons[0], /导出/);
-    assert.ok(bk.file);
+    let createdBackupFile;
+    try {
+      const bk = await handlers.backup({ mode: "passphrase", passphrase: "test-backup-passphrase" });
+      assert.equal(signCalls, 1);
+      assert.match(seenReasons[0], /导出/);
+      assert.ok(bk.file);
+      createdBackupFile = bk.file;
+    } finally {
+      if (createdBackupFile) rmSync(createdBackupFile, { force: true });
+    }
 
     vault.relock();
     signCalls = 0;
@@ -692,4 +698,77 @@ test("iconDataUri returns a valid inline image data URI", () => {
   const uri = dialog.iconDataUri();
   assert.match(uri, /^data:image\/(?:png;base64,|svg\+xml,)/);
   assert.ok(!uri.includes('"'), "icon data URI must not contain unescaped double quotes");
+});
+
+test("v1.2.0: searchSecrets handles underscores, concatenated tokens, and 1-char tokens", () => {
+  const list = [
+    { name: "CLOUDFLARE_API_TOKEN", purpose: "DNS & R2", group: "cloudflare" },
+    { name: "BAIDU_PADDLEOCR_TOKEN", purpose: "OCR pipeline", group: "ai" },
+    { name: "X_API_KEY", purpose: "Social API", group: "social" },
+    { name: "NEW_API_KEY", purpose: "Gateway token", group: "ai" },
+  ];
+  assert.equal(vault.searchSecrets(list, "cloudflare_token")[0]?.name, "CLOUDFLARE_API_TOKEN");
+  assert.equal(vault.searchSecrets(list, "paddleocr")[0]?.name, "BAIDU_PADDLEOCR_TOKEN");
+  assert.equal(vault.searchSecrets(list, "newapi")[0]?.name, "NEW_API_KEY");
+  assert.equal(vault.searchSecrets(list, "x api")[0]?.name, "X_API_KEY");
+});
+
+test("v1.2.0: cross-process relock.epoch invalidates cached key, latestBackup rejects PQC key bundles, and manager wires list-backups/pinned/activity filters", async () => {
+  const auditMod = await import("../dist/src/audit.js");
+  await vault.setSecret("V12_KEY", "v12-secret-value-99", { expiresAt: null, confirm: true, group: "AI" });
+  await vault.enablePassphraseLock("v12-relock-passphrase");
+  vault.setPassphraseProvider(async () => "v12-relock-passphrase");
+  try {
+    // Unlock in memory, then simulate another process writing a newer relock.epoch
+    assert.equal(await vault.peekSecret("V12_KEY"), "v12-secret-value-99");
+    assert.equal(vault.isUnlockedCached(), true);
+    const epochFile = join(HOME, "relock.epoch");
+    writeFileSync(epochFile, `${Date.now() + 5000}\n`, "utf8");
+    assert.equal(vault.isUnlockedCached(), false, "newer relock.epoch must immediately invalidate cached master key");
+
+    // Verify PQC .pub.json in backup dir is NOT treated as a vault backup, while real backups are listed
+    const fakePub = join(BACKUP_DIR, "not-a-backup.pub.json");
+    writeFileSync(fakePub, JSON.stringify({ format: "hushkey-pqc-public", version: 1 }), "utf8");
+    assert.equal(doctor.latestBackup(), undefined, ".pub.json must not count as a backup");
+
+    const exported = await vault.exportVault("v12-backup-passphrase");
+    const realBk = join(BACKUP_DIR, "hushkey-backup-20270103-000000.json");
+    writeFileSync(realBk, exported.file, "utf8");
+    assert.equal(doctor.latestBackup()?.file, realBk);
+    const listed = doctor.listBackupFiles();
+    assert.equal(listed.length, 1);
+    assert.equal(listed[0].name, "hushkey-backup-20270103-000000.json");
+    assert.equal(listed[0].mode, "passphrase");
+
+    // Verify importVault({ dryRun: true, overwrite: true }) reports replaced without mutating vault
+    const preview = await vault.importVault(exported.file, "v12-backup-passphrase", { overwrite: true, dryRun: true });
+    assert.deepEqual(preview.replaced, ["V12_KEY"]);
+
+    // Verify full-log readActivity category + badOnly + client + query filters
+    auditMod.record({ event: "run", secrets: ["V12_KEY"], client: "Claude Code", command: "echo ok", exitCode: 0 });
+    auditMod.record({ event: "denied", secrets: ["V12_KEY"], client: "Codex", command: "curl bad", approval: "declined" });
+    const badOnly = auditMod.readActivity({ name: "V12_KEY", badOnly: true, client: "Codex", query: "curl", limit: 10 });
+    assert.equal(badOnly.length, 1);
+    assert.equal(badOnly[0].event, "denied");
+
+    // Verify ui-prefs pinned persistence round-trip
+    dialog.writeUiPrefs({ pinned: ["V12_KEY", "V12_KEY", "OTHER_KEY"] });
+    assert.deepEqual(dialog.readUiPrefs().pinned, ["V12_KEY", "OTHER_KEY"]);
+
+    // Verify manager listBackups & status defaultBackupPubKey
+    const handlers = manager.createManagerHandlers(join(ROOT, "cli.js"));
+    const bkList = await handlers.listBackups();
+    assert.equal(bkList.backups.length, 1);
+    const st = await handlers.status();
+    assert.equal(st.defaultBackupPubKey, null);
+  } finally {
+    vault.setPassphraseProvider();
+    rmSync(join(BACKUP_DIR, "not-a-backup.pub.json"), { force: true });
+    rmSync(join(BACKUP_DIR, "hushkey-backup-20270103-000000.json"), { force: true });
+    rmSync(join(HOME, "ui-prefs.json"), { force: true });
+    if (vault.vaultLocked()) {
+      await vault.disableLock("v12-relock-passphrase");
+    }
+    await vault.deleteSecret("V12_KEY");
+  }
 });

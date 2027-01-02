@@ -1,13 +1,14 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { get as httpGet } from "node:http";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { countActivity } from "./audit.js";
 import { findClientConfigs, type ClientConfig } from "./clients.js";
 import { windowBackend } from "./dialog.js";
 import { runtimePqcCapabilities } from "./pqc.js";
 import { availableShells, defaultShell, type Shell } from "./runner.js";
-import { dataDir, isSideVault, vaultStatus, type LockMode } from "./vault.js";
+import { dataDir, inspectBackup, isSideVault, vaultStatus, type LockMode } from "./vault.js";
 import { VERSION } from "./version.js";
 
 const DEFAULT_HTTP_HOST = "127.0.0.1";
@@ -21,12 +22,27 @@ export interface HttpServiceProbe {
   versionMismatch?: boolean | undefined;
   hardened?: boolean | undefined;
   activeRequests?: number | undefined;
+  unlockedCached?: boolean | undefined;
   skipped?: boolean | undefined;
 }
 
 function isLoopbackHost(host: string): boolean {
   const lower = host.toLowerCase();
-  return lower === "127.0.0.1" || lower === "localhost" || lower === "::1" || lower === "[::1]";
+  return (
+    lower === "127.0.0.1" ||
+    lower === "localhost" ||
+    lower === "::1" ||
+    lower === "[::1]" ||
+    /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(lower)
+  );
+}
+
+function parseEnvHttpHost(): string {
+  const rawEnv = process.env["HUSHKEY_HTTP_HOST"]?.trim();
+  if (!rawEnv) return DEFAULT_HTTP_HOST;
+  if (rawEnv === "0.0.0.0") return "127.0.0.1";
+  if (rawEnv === "::" || rawEnv === "[::]") return "::1";
+  return rawEnv;
 }
 
 function parseEnvHttpPort(): number {
@@ -50,7 +66,7 @@ export async function probeHttpService(options?: {
   port?: number | undefined;
   timeoutMs?: number | undefined;
 }): Promise<HttpServiceProbe> {
-  const rawHost = options?.host?.trim() || DEFAULT_HTTP_HOST;
+  const rawHost = options?.host?.trim() || parseEnvHttpHost();
   const hostForUrl = rawHost.includes(":") && !rawHost.startsWith("[") ? `[${rawHost}]` : rawHost;
   const hostname = rawHost.startsWith("[") && rawHost.endsWith("]") ? rawHost.slice(1, -1) : rawHost;
 
@@ -130,6 +146,7 @@ export async function probeHttpService(options?: {
               typeof rec.activeRequests === "number" && Number.isFinite(rec.activeRequests)
                 ? rec.activeRequests
                 : undefined;
+            const unlockedCached = typeof rec.unlockedCached === "boolean" ? rec.unlockedCached : undefined;
             finish({
               reachable: true,
               url,
@@ -137,6 +154,7 @@ export async function probeHttpService(options?: {
               versionMismatch,
               ...(hardened !== undefined ? { hardened } : {}),
               ...(activeRequests !== undefined ? { activeRequests } : {}),
+              ...(unlockedCached !== undefined ? { unlockedCached } : {}),
             });
           } catch {
             finish({ reachable: false, url });
@@ -207,14 +225,142 @@ function describeLockMode(mode: LockMode): string {
   }
 }
 
-/** The newest file in the backup directory, if there is one. */
-export function latestBackup(): { file: string; at: number } | undefined {
+export interface BackupFileEntry {
+  name: string;
+  path: string;
+  at: string;
+  size: number;
+  mode?: string;
+}
+
+const MAX_BACKUP_INSPECT_BYTES = 64 * 1024 * 1024;
+
+interface ScannedBackupFile {
+  name: string;
+  path: string;
+  atMs: number;
+  size: number;
+  mode?: string | undefined;
+}
+
+function inspectBackupCandidateFile(fullPath: string, name: string): ScannedBackupFile | undefined {
+  if (!name.toLowerCase().endsWith(".json") || /\.(?:pub|key)\.json$/i.test(name)) {
+    return undefined;
+  }
+  let st: ReturnType<typeof statSync>;
+  try {
+    st = statSync(fullPath);
+  } catch {
+    return undefined;
+  }
+  if (!st.isFile() || st.size <= 0 || st.size > MAX_BACKUP_INSPECT_BYTES) {
+    return undefined;
+  }
+  let rawText: string;
+  try {
+    rawText = readFileSync(fullPath, "utf8");
+  } catch {
+    return undefined;
+  }
+  try {
+    const info = inspectBackup(rawText);
+    const parsed = JSON.parse(rawText) as Record<string, unknown>;
+    const hasCipherPayload =
+      typeof parsed.data === "string" ||
+      typeof parsed.ciphertext === "string" ||
+      Boolean(parsed.kem && typeof (parsed.kem as Record<string, unknown>).ciphertext === "string");
+    if (!hasCipherPayload) return undefined;
+    return { name, path: fullPath, atMs: st.mtimeMs, size: st.size, mode: info.mode };
+  } catch {
+    // Also accept raw/synthetic backup fixtures with version + entries/ciphertext/suite, while rejecting PQC key bundles.
+    try {
+      const parsed = JSON.parse(rawText) as Record<string, unknown>;
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return undefined;
+      if (parsed.format !== undefined && parsed.format !== "hushkey-export") return undefined;
+      if (parsed.version !== 1 && parsed.version !== 2) return undefined;
+      const hasEntries = Boolean(parsed.entries && typeof parsed.entries === "object" && !Array.isArray(parsed.entries));
+      const hasCipher =
+        (typeof parsed.data === "string" && typeof parsed.cipher === "string") ||
+        (typeof parsed.ciphertext === "string" && typeof parsed.suite === "string");
+      if (!hasEntries && !hasCipher) return undefined;
+      const mode = typeof parsed.mode === "string" && parsed.mode ? parsed.mode : undefined;
+      return { name, path: fullPath, atMs: st.mtimeMs, size: st.size, ...(mode ? { mode } : {}) };
+    } catch {
+      return undefined;
+    }
+  }
+}
+
+function scanBackupDirectory(): ScannedBackupFile[] {
   const dir = process.env.HUSHKEY_BACKUP_DIR ?? join(dataDir(), "backups");
   try {
     return readdirSync(dir)
-      .filter((name) => name.endsWith(".json"))
-      .map((name) => ({ file: join(dir, name), at: statSync(join(dir, name)).mtimeMs }))
-      .sort((a, b) => b.at - a.at)[0];
+      .map((name) => inspectBackupCandidateFile(join(dir, name), name))
+      .filter((entry): entry is ScannedBackupFile => entry !== undefined)
+      .sort((a, b) => b.atMs - a.atMs || b.name.localeCompare(a.name));
+  } catch {
+    return [];
+  }
+}
+
+/** Lists validated Hushkey backup files in `HUSHKEY_BACKUP_DIR` or `<dataDir>/backups`, newest first. */
+export function listBackupFiles(): BackupFileEntry[] {
+  return scanBackupDirectory().map((item) => ({
+    name: item.name,
+    path: item.path,
+    at: new Date(item.atMs).toISOString(),
+    size: item.size,
+    ...(item.mode ? { mode: item.mode } : {}),
+  }));
+}
+
+/** The newest validated Hushkey backup file in the backup directory, if there is one. */
+export function latestBackup(): { file: string; at: number } | undefined {
+  const newest = scanBackupDirectory()[0];
+  return newest ? { file: newest.path, at: newest.atMs } : undefined;
+}
+
+function isCandidatePqcPublicKeyFile(filePath: string): boolean {
+  try {
+    const st = statSync(filePath);
+    if (!st.isFile() || st.size <= 0 || st.size > 4 * 1024 * 1024) return false;
+    const parsed = JSON.parse(readFileSync(filePath, "utf8")) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return false;
+    if (parsed.format !== undefined && parsed.format !== "hushkey-pqc-public") return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Resolves the default ML-KEM-1024 recipient public key path, checking `HUSHKEY_BACKUP_PUBKEY`,
+ * `<dataDir>/backup.pub.json`, and the newest `<dataDir>/keys/*.pub.json`.
+ */
+export function findDefaultPqcPublicKey(): string | undefined {
+  const envPub = process.env.HUSHKEY_BACKUP_PUBKEY?.trim();
+  if (envPub) {
+    const resolvedEnv = resolve(envPub);
+    return isCandidatePqcPublicKeyFile(resolvedEnv) ? resolvedEnv : undefined;
+  }
+  const rootPub = join(dataDir(), "backup.pub.json");
+  if (isCandidatePqcPublicKeyFile(rootPub)) return rootPub;
+
+  const keysDir = join(dataDir(), "keys");
+  try {
+    const candidates = readdirSync(keysDir)
+      .filter((name) => name.toLowerCase().endsWith(".pub.json"))
+      .map((name) => {
+        const fullPath = join(keysDir, name);
+        try {
+          return { name, path: fullPath, mtimeMs: statSync(fullPath).mtimeMs };
+        } catch {
+          return undefined;
+        }
+      })
+      .filter((item): item is { name: string; path: string; mtimeMs: number } => Boolean(item && isCandidatePqcPublicKeyFile(item.path)))
+      .sort((a, b) => b.mtimeMs - a.mtimeMs || b.name.localeCompare(a.name));
+    return candidates[0]?.path;
   } catch {
     return undefined;
   }
@@ -302,25 +448,6 @@ export function staleVaultCopies(): string[] {
   }
 }
 
-/** Counts non-empty JSONL activity lines without parsing every entry. */
-function countActivityLines(): number {
-  try {
-    const content = readFileSync(join(dataDir(), "activity.jsonl"), "utf8");
-    let count = 0;
-    let start = 0;
-    while (start < content.length) {
-      const nl = content.indexOf("\n", start);
-      const end = nl === -1 ? content.length : nl;
-      if (content.slice(start, end).trim().length > 0) count++;
-      if (nl === -1) break;
-      start = nl + 1;
-    }
-    return count;
-  } catch {
-    return 0;
-  }
-}
-
 export type DoctorWindowReport =
   | ReturnType<typeof windowBackend>
   | (ReturnType<typeof windowBackend> & { version: string | null; versionMismatch: boolean });
@@ -363,7 +490,7 @@ export function collectDoctorReport(): DoctorReport {
         warnings.push("The master key is unlocked: any program running as you can read it. `hushkey lock` puts it behind Windows Hello or a passphrase.");
       }
       if (vault.unguarded > 0) {
-        warnings.push(`${vault.unguarded} of ${vault.secrets} secrets can be used by a command without a window asking first. \`hushkey ui\` shows them under the "no ask" filter.`);
+        warnings.push(`${vault.unguarded} of ${vault.secrets} secrets can be used by a command without a window asking first. \`hushkey ui\` shows them under the "Auto-allow" filter.`);
       }
       if (!backup) {
         changedSinceBackup = vault.secrets;
@@ -399,7 +526,7 @@ export function collectDoctorReport(): DoctorReport {
 
   const shells = availableShells();
   const shellDefault = defaultShell();
-  const activityCount = countActivityLines();
+  const activityCount = countActivity();
 
   const clients = findClientConfigs(fileURLToPath(new URL("./cli.js", import.meta.url)));
   const soft = clients.filter((config) => config.state === "here" && !config.hardened).map((config) => config.client);

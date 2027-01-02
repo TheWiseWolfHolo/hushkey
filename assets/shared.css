@@ -1,109 +1,127 @@
-/* Hushkey Design System — Monolith */
+/* Hushkey Design System — Atelier Gallery (Limestone & Deep Ink / Velvet Obsidian & Champagne Bronze) */
 
 :root,
 html[data-theme="light"] {
-  --bg: #F7F6F3;
-  --bg-canvas: #F7F6F3;
-  --bg-void: #F7F6F3;
-  --rail: #F1F0EC;
-  --bg-rail: #F1F0EC;
-  --surface: #FFFFFF;
-  --bg-elevated: #FFFFFF;
-  --raised: #FFFFFF;
-  --elevated: #FFFFFF;
-  --well: #F3F2EE;
-  --sunken: #F0EFEA;
-  --bg-sunken: #F0EFEA;
-  --surface-well: #F3F2EE;
-  --glass-rail: #F1F0EC;
-  --glass-pane: #FFFFFF;
-  --glass-stage: #FFFFFF;
-  --glass-elevated: #FFFFFF;
-  --glass-sunken: #F3F2EE;
+  /* Limestone Gallery Surfaces */
+  --bg: #F3F1EB;
+  --bg-canvas: #F3F1EB;
+  --bg-void: #F3F1EB;
+  --rail: #EAE7DF;
+  --bg-rail: #EAE7DF;
+  --surface: #FCFBF8;
+  --bg-elevated: #FCFBF8;
+  --raised: #FCFBF8;
+  --elevated: #FCFBF8;
+  --tonal: #EAE7DF;
+  --tonal-hover: #E2DED4;
+  --well: #ECE9E0;
+  --sunken: #E8E4DA;
+  --bg-sunken: #E8E4DA;
+  --surface-well: #ECE9E0;
+  --chamber-bg: #171A21;
+  --chamber-ink: #F2EEE6;
+  --chamber-muted: #9BA1AE;
+  --chamber-line: rgba(242, 238, 230, 0.12);
+
+  /* Legacy surface aliases */
+  --glass-rail: #EAE7DF;
+  --glass-pane: #FCFBF8;
+  --glass-stage: #FCFBF8;
+  --glass-elevated: #FCFBF8;
+  --glass-sunken: #ECE9E0;
   --glass-blur: none;
 
-  --hover: rgba(17, 17, 19, 0.04);
-  --row-hover: rgba(17, 17, 19, 0.04);
-  --bg-hover: rgba(17, 17, 19, 0.04);
-  --active: rgba(17, 17, 19, 0.068);
-  --bg-active: rgba(17, 17, 19, 0.068);
+  /* Interaction Layers */
+  --hover: rgba(21, 27, 38, 0.045);
+  --row-hover: rgba(21, 27, 38, 0.045);
+  --bg-hover: rgba(21, 27, 38, 0.045);
+  --active: rgba(21, 27, 38, 0.075);
+  --bg-active: rgba(21, 27, 38, 0.075);
 
-  --ink: #111113;
-  --ink-2: #52525B;
-  --muted: #52525B;
-  --ink-3: #6E6E77;
-  --faint: #6E6E77;
-  --line: rgba(17, 17, 19, 0.085);
-  --hairline: rgba(17, 17, 19, 0.085);
-  --line-strong: rgba(17, 17, 19, 0.16);
-  --hairline-strong: rgba(17, 17, 19, 0.16);
-  --rim-top: inset 0 1px 0 rgba(255, 255, 255, 0.90);
-  --specular-top: inset 0 1px 0 rgba(255, 255, 255, 0.90);
+  /* Deep Midnight Slate-Ink & Hairlines */
+  --ink: #151B26;
+  --ink-2: #4F5663;
+  --muted: #4F5663;
+  --ink-3: #6C727F;
+  --faint: #6C727F;
+  --line: rgba(21, 27, 38, 0.09);
+  --hairline: rgba(21, 27, 38, 0.09);
+  --line-strong: rgba(21, 27, 38, 0.17);
+  --hairline-strong: rgba(21, 27, 38, 0.17);
+  --rim-top: inset 0 1px 0 rgba(255, 255, 255, 0.92);
+  --specular-top: inset 0 1px 0 rgba(255, 255, 255, 0.92);
+  --plate-shadow: 0 1px 2px rgba(21, 27, 38, 0.06), 0 1px 1px rgba(21, 27, 38, 0.03);
+  --well-shadow: inset 0 1px 2px rgba(21, 27, 38, 0.055), 0 1px 0 rgba(255, 255, 255, 0.72);
+  --seg-well-shadow: inset 0 1px 2px rgba(21, 27, 38, 0.05);
 
-  /* Primary CTA (Editorial High-Contrast Monochrome) */
-  --primary: #111113;
-  --cta-bg: #111113;
-  --primary-hover: #232328;
-  --cta-hover: #232328;
-  --on-primary: #FFFFFF;
-  --cta-ink: #FFFFFF;
-  --cta-shadow: 0 1px 2px rgba(0, 0, 0, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  /* Primary CTA (Deep Editorial Ink, subtle sculptural bevel) */
+  --primary: #181F2C;
+  --cta-bg: linear-gradient(180deg, #222B3B 0%, #161C28 100%);
+  --primary-hover: #253042;
+  --cta-hover: linear-gradient(180deg, #2A3447 0%, #1C2433 100%);
+  --on-primary: #FAF8F3;
+  --cta-ink: #FAF8F3;
+  --cta-shadow: 0 2px 6px -1px rgba(21, 27, 38, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.14);
 
-  /* Single Iconic Hardware Signal (Leica / Braun International Vermilion, <3%) */
-  --accent: #D93E14;
-  --signal: #D93E14;
-  --accent-text: #C2350F;
-  --signal-text: #C2350F;
-  --accent-soft: rgba(217, 62, 20, 0.085);
-  --signal-soft: rgba(217, 62, 20, 0.085);
-  --signal-border: rgba(217, 62, 20, 0.28);
+  /* Signature Metallic Accent (Brushed Champagne Bronze) */
+  --bronze: #9A7236;
+  --gold: #9A7236;
+  --brass: #9A7236;
+  --accent: #9A7236;
+  --accent-text: #835E26;
+  --bronze-text: #835E26;
+  --gold-bright: #B08442;
+  --bronze-soft: rgba(154, 114, 54, 0.11);
+  --gold-soft: rgba(154, 114, 54, 0.11);
+  --brass-soft: rgba(154, 114, 54, 0.11);
+  --accent-soft: rgba(154, 114, 54, 0.11);
+  --bronze-border: rgba(154, 114, 54, 0.30);
+  --gold-border: rgba(154, 114, 54, 0.30);
+  --brass-border: rgba(154, 114, 54, 0.30);
 
-  /* Satin Brushed Brass (Warnings / Grants / Backup Notice) */
-  --brass: #946308;
-  --gold: #946308;
-  --warn: #946308;
-  --gold-bright: #B37B12;
-  --brass-soft: rgba(148, 99, 8, 0.09);
-  --gold-soft: rgba(148, 99, 8, 0.09);
-  --warn-soft: rgba(148, 99, 8, 0.09);
-  --brass-border: rgba(148, 99, 8, 0.26);
-  --gold-border: rgba(148, 99, 8, 0.26);
-  --warn-border: rgba(148, 99, 8, 0.26);
+  /* High-Trust / Wax-Seal Accent (Oxblood Carmine, strictly <2%) */
+  --signal: #A62E2B;
+  --signal-text: #922522;
+  --signal-soft: rgba(166, 46, 43, 0.09);
+  --signal-border: rgba(166, 46, 43, 0.28);
 
-  /* Monochrome Verified / OK */
-  --ok: #18181B;
-  --ok-soft: rgba(17, 17, 19, 0.06);
-  --ok-border: rgba(17, 17, 19, 0.18);
-
-  /* Precision Crimson (Destructive / Error) */
-  --danger: #C62828;
-  --danger-bg: #C62828;
-  --danger-hover: #AC1E1E;
-  --danger-soft: rgba(198, 40, 40, 0.09);
-  --danger-border: rgba(198, 40, 40, 0.28);
-  --danger-shadow: 0 1px 2px rgba(198, 40, 40, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  /* Semantic Statuses (Paired Tonal Ink-on-Tint) */
+  --warn: #946312;
+  --warn-soft: rgba(148, 99, 18, 0.10);
+  --warn-border: rgba(148, 99, 18, 0.28);
+  --ok: #1E4D3B;
+  --ok-soft: rgba(30, 77, 59, 0.09);
+  --ok-border: rgba(30, 77, 59, 0.24);
+  --danger: #A62E2B;
+  --danger-bg: linear-gradient(180deg, #B83532 0%, #9A2623 100%);
+  --danger-hover: linear-gradient(180deg, #C73E3A 0%, #A82B28 100%);
+  --danger-soft: rgba(166, 46, 43, 0.095);
+  --danger-border: rgba(166, 46, 43, 0.28);
+  --danger-shadow: 0 2px 6px -1px rgba(166, 46, 43, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.16);
 
   /* Controls & Focus */
-  --focus: rgba(17, 17, 19, 0.44);
-  --focus-soft: rgba(17, 17, 19, 0.09);
-  --toggle-off: #D4D4D8;
-  --toggle-on: #111113;
-  --switch-thumb: #FFFFFF;
-  --switch-thumb-on: #FFFFFF;
-  --switch-on-bg: #111113;
+  --focus: rgba(154, 114, 54, 0.56);
+  --focus-soft: rgba(154, 114, 54, 0.13);
+  --toggle-off: #D4CFC4;
+  --toggle-on: #181F2C;
+  --switch-thumb: #FCFBF8;
+  --switch-thumb-on: #FCFBF8;
+  --switch-on-bg: #181F2C;
   --switch-on-glow: none;
-  --seg: #ECEBE6;
-  --seg-on: #FFFFFF;
-  --popover-bg: #FFFFFF;
-  --popover-shadow: 0 14px 36px -8px rgba(0, 0, 0, 0.14), 0 2px 6px rgba(0, 0, 0, 0.06);
+  --seg: #E6E2D8;
+  --seg-on: #FCFBF8;
+  --popover-bg: #FCFBF8;
+  --popover-shadow: 0 16px 40px -10px rgba(21, 27, 38, 0.16), 0 2px 8px rgba(21, 27, 38, 0.06);
 
   --prompt-rule: transparent;
 
-  --sans-display: "Segoe UI Variable Display", "Segoe UI Variable", "PingFang SC", "Noto Sans SC", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
-  --sans: "Segoe UI Variable Text", "Segoe UI Variable", "PingFang SC", "Noto Sans SC", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  /* Typography */
+  --serif-display: "Georgia", "Times New Roman", serif;
+  --sans-display: "Segoe UI Variable Display", "PingFang SC", "Noto Sans SC", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  --sans: "Segoe UI Variable Text", "PingFang SC", "Noto Sans SC", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
   --display: var(--sans-display);
-  --mono: "Cascadia Mono", Consolas, ui-monospace, SFMono-Regular, Menlo, monospace;
-  --mono-strong: "Cascadia Mono", Consolas, ui-monospace, SFMono-Regular, Menlo, monospace;
+  --mono: "Cascadia Mono", "JetBrains Mono", Consolas, ui-monospace, monospace;
+  --mono-strong: "Cascadia Mono", "JetBrains Mono", Consolas, ui-monospace, monospace;
 
   --spring-detent: linear(0, 0.378 8.3%, 0.728 18.2%, 0.946 28.9%, 1.031 38.8%, 1.041 47.4%, 1.015 62.1%, 1.001 77.6%, 1);
   --spring-latch: linear(0, 0.289 6.6%, 0.688 15.6%, 0.968 25.4%, 1.069 35.1%, 1.076 42.3%, 1.028 56.2%, 0.996 71.1%, 1.002 85.4%, 1);
@@ -119,200 +137,232 @@ html[data-theme="light"] {
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg: #09090A;
-    --bg-canvas: #09090A;
-    --bg-void: #09090A;
-    --rail: #0C0C0E;
-    --bg-rail: #0C0C0E;
-    --surface: #101012;
-    --bg-elevated: #161619;
-    --raised: #161619;
-    --elevated: #161619;
-    --well: #0B0B0C;
-    --sunken: #0B0B0C;
-    --bg-sunken: #0B0B0C;
-    --surface-well: #0B0B0C;
-    --glass-rail: #0C0C0E;
-    --glass-pane: #101012;
-    --glass-stage: #101012;
-    --glass-elevated: #17171A;
-    --glass-sunken: #0B0B0C;
+    /* Velvet Obsidian Surfaces */
+    --bg: #101114;
+    --bg-canvas: #101114;
+    --bg-void: #101114;
+    --rail: #14161B;
+    --bg-rail: #14161B;
+    --surface: #191B21;
+    --bg-elevated: #1F222A;
+    --raised: #1F222A;
+    --elevated: #1F222A;
+    --tonal: #17191F;
+    --tonal-hover: #1F222B;
+    --well: #0D0E11;
+    --sunken: #0D0E11;
+    --bg-sunken: #0D0E11;
+    --surface-well: #0D0E11;
+    --chamber-bg: #0B0C0F;
+    --chamber-ink: #F2EEE6;
+    --chamber-muted: #969CA8;
+    --chamber-line: rgba(242, 238, 230, 0.10);
+
+    /* Legacy surface aliases */
+    --glass-rail: #14161B;
+    --glass-pane: #191B21;
+    --glass-stage: #191B21;
+    --glass-elevated: #1F222A;
+    --glass-sunken: #0D0E11;
     --glass-blur: none;
 
-    --hover: rgba(255, 255, 255, 0.045);
-    --row-hover: rgba(255, 255, 255, 0.045);
-    --bg-hover: rgba(255, 255, 255, 0.045);
-    --active: rgba(255, 255, 255, 0.078);
-    --bg-active: rgba(255, 255, 255, 0.078);
+    /* Interaction Layers */
+    --hover: rgba(240, 236, 228, 0.048);
+    --row-hover: rgba(240, 236, 228, 0.048);
+    --bg-hover: rgba(240, 236, 228, 0.048);
+    --active: rgba(207, 168, 110, 0.10);
+    --bg-active: rgba(207, 168, 110, 0.10);
 
-    --ink: #F4F4F5;
-    --ink-2: #A1A1AA;
-    --muted: #A1A1AA;
-    --ink-3: #7D7D87;
-    --faint: #7D7D87;
-    --line: rgba(255, 255, 255, 0.078);
-    --hairline: rgba(255, 255, 255, 0.078);
-    --line-strong: rgba(255, 255, 255, 0.15);
-    --hairline-strong: rgba(255, 255, 255, 0.15);
-    --rim-top: inset 0 1px 0 rgba(255, 255, 255, 0.068);
-    --specular-top: inset 0 1px 0 rgba(255, 255, 255, 0.068);
+    /* Warm Pearl Ivory & Hairlines */
+    --ink: #F0ECE4;
+    --ink-2: #A3A8B3;
+    --muted: #A3A8B3;
+    --ink-3: #7B808C;
+    --faint: #7B808C;
+    --line: rgba(240, 236, 228, 0.08);
+    --hairline: rgba(240, 236, 228, 0.08);
+    --line-strong: rgba(240, 236, 228, 0.15);
+    --hairline-strong: rgba(240, 236, 228, 0.15);
+    --rim-top: inset 0 1px 0 rgba(244, 238, 226, 0.085);
+    --specular-top: inset 0 1px 0 rgba(244, 238, 226, 0.085);
+    --plate-shadow: 0 1px 3px rgba(0, 0, 0, 0.44), 0 1px 1px rgba(0, 0, 0, 0.28);
+    --well-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.48), 0 1px 0 rgba(244, 238, 226, 0.04);
+    --seg-well-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.36);
 
-    /* Primary CTA (Machined Ceramic White on Matte Carbon) */
-    --primary: #F4F4F5;
-    --cta-bg: #F4F4F5;
-    --primary-hover: #FFFFFF;
-    --cta-hover: #FFFFFF;
-    --on-primary: #09090A;
-    --cta-ink: #09090A;
-    --cta-shadow: 0 1px 3px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.90);
+    /* Primary CTA (Satin Champagne-Ivory Machined Key) */
+    --primary: #E9E3D7;
+    --cta-bg: linear-gradient(180deg, #F0EBE0 0%, #DFD8C8 100%);
+    --primary-hover: #F4EFE5;
+    --cta-hover: linear-gradient(180deg, #F7F2E8 0%, #E7E0D0 100%);
+    --on-primary: #121419;
+    --cta-ink: #121419;
+    --cta-shadow: 0 2px 10px -2px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.72);
 
-    /* Single Iconic Hardware Signal (Leica / Braun Vermilion) */
-    --accent: #FF4F1F;
-    --signal: #FF4F1F;
-    --accent-text: #FF6B42;
-    --signal-text: #FF6B42;
-    --accent-soft: rgba(255, 79, 31, 0.13);
-    --signal-soft: rgba(255, 79, 31, 0.13);
-    --signal-border: rgba(255, 79, 31, 0.34);
+    /* Signature Metallic Accent (Brushed Champagne Bronze) */
+    --bronze: #CFA86E;
+    --gold: #CFA86E;
+    --brass: #CFA86E;
+    --accent: #CFA86E;
+    --accent-text: #DEC08E;
+    --bronze-text: #DEC08E;
+    --gold-bright: #DEC08E;
+    --bronze-soft: rgba(207, 168, 110, 0.13);
+    --gold-soft: rgba(207, 168, 110, 0.13);
+    --brass-soft: rgba(207, 168, 110, 0.13);
+    --accent-soft: rgba(207, 168, 110, 0.13);
+    --bronze-border: rgba(207, 168, 110, 0.34);
+    --gold-border: rgba(207, 168, 110, 0.34);
+    --brass-border: rgba(207, 168, 110, 0.34);
 
-    /* Satin Brushed Brass */
-    --brass: #D9A74A;
-    --gold: #D9A74A;
-    --warn: #D9A74A;
-    --gold-bright: #E8BA62;
-    --brass-soft: rgba(217, 167, 74, 0.12);
-    --gold-soft: rgba(217, 167, 74, 0.12);
-    --warn-soft: rgba(217, 167, 74, 0.12);
-    --brass-border: rgba(217, 167, 74, 0.30);
-    --gold-border: rgba(217, 167, 74, 0.30);
-    --warn-border: rgba(217, 167, 74, 0.30);
+    /* High-Trust / Wax-Seal Accent (Oxblood Carmine, strictly <2%) */
+    --signal: #DF5852;
+    --signal-text: #EB736E;
+    --signal-soft: rgba(223, 88, 82, 0.13);
+    --signal-border: rgba(223, 88, 82, 0.34);
 
-    /* Monochrome Verified / OK */
-    --ok: #E4E4E7;
-    --ok-soft: rgba(255, 255, 255, 0.08);
-    --ok-border: rgba(255, 255, 255, 0.18);
-
-    /* Precision Crimson */
-    --danger: #F05252;
-    --danger-bg: #DC2626;
-    --danger-hover: #EF4444;
-    --danger-soft: rgba(240, 82, 82, 0.13);
-    --danger-border: rgba(240, 82, 82, 0.32);
-    --danger-shadow: 0 1px 3px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+    /* Semantic Statuses */
+    --warn: #D8AD60;
+    --warn-soft: rgba(216, 173, 96, 0.12);
+    --warn-border: rgba(216, 173, 96, 0.30);
+    --ok: #7FB59C;
+    --ok-soft: rgba(127, 181, 156, 0.11);
+    --ok-border: rgba(127, 181, 156, 0.28);
+    --danger: #E25B55;
+    --danger-bg: linear-gradient(180deg, #CF4640 0%, #B33530 100%);
+    --danger-hover: linear-gradient(180deg, #DC524C 0%, #C03D37 100%);
+    --danger-soft: rgba(226, 91, 85, 0.13);
+    --danger-border: rgba(226, 91, 85, 0.34);
+    --danger-shadow: 0 2px 10px -2px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.16);
 
     /* Controls & Focus */
-    --focus: rgba(244, 244, 245, 0.44);
-    --focus-soft: rgba(255, 255, 255, 0.09);
-    --toggle-off: #27272A;
-    --toggle-on: #F4F4F5;
-    --switch-thumb: #A1A1AA;
-    --switch-thumb-on: #09090A;
-    --switch-on-bg: #F4F4F5;
+    --focus: rgba(207, 168, 110, 0.58);
+    --focus-soft: rgba(207, 168, 110, 0.15);
+    --toggle-off: #2A2D36;
+    --toggle-on: #CFA86E;
+    --switch-thumb: #A3A8B3;
+    --switch-thumb-on: #121419;
+    --switch-on-bg: linear-gradient(180deg, #D9B780 0%, #C49B5F 100%);
     --switch-on-glow: none;
-    --seg: #141417;
-    --seg-on: #242429;
-    --popover-bg: #161619;
-    --popover-shadow: 0 18px 44px -8px rgba(0, 0, 0, 0.78), 0 0 0 1px rgba(255, 255, 255, 0.09);
+    --seg: #13151A;
+    --seg-on: #242731;
+    --popover-bg: #1D2028;
+    --popover-shadow: 0 20px 48px -10px rgba(0, 0, 0, 0.78), 0 0 0 1px rgba(240, 236, 228, 0.09);
 
     color-scheme: dark;
   }
 }
 
 html[data-theme="dark"] {
-  --bg: #09090A;
-  --bg-canvas: #09090A;
-  --bg-void: #09090A;
-  --rail: #0C0C0E;
-  --bg-rail: #0C0C0E;
-  --surface: #101012;
-  --bg-elevated: #161619;
-  --raised: #161619;
-  --elevated: #161619;
-  --well: #0B0B0C;
-  --sunken: #0B0B0C;
-  --bg-sunken: #0B0B0C;
-  --surface-well: #0B0B0C;
-  --glass-rail: #0C0C0E;
-  --glass-pane: #101012;
-  --glass-stage: #101012;
-  --glass-elevated: #17171A;
-  --glass-sunken: #0B0B0C;
+  /* Velvet Obsidian Surfaces */
+  --bg: #101114;
+  --bg-canvas: #101114;
+  --bg-void: #101114;
+  --rail: #14161B;
+  --bg-rail: #14161B;
+  --surface: #191B21;
+  --bg-elevated: #1F222A;
+  --raised: #1F222A;
+  --elevated: #1F222A;
+  --tonal: #17191F;
+  --tonal-hover: #1F222B;
+  --well: #0D0E11;
+  --sunken: #0D0E11;
+  --bg-sunken: #0D0E11;
+  --surface-well: #0D0E11;
+  --chamber-bg: #0B0C0F;
+  --chamber-ink: #F2EEE6;
+  --chamber-muted: #969CA8;
+  --chamber-line: rgba(242, 238, 230, 0.10);
+
+  /* Legacy surface aliases */
+  --glass-rail: #14161B;
+  --glass-pane: #191B21;
+  --glass-stage: #191B21;
+  --glass-elevated: #1F222A;
+  --glass-sunken: #0D0E11;
   --glass-blur: none;
 
-  --hover: rgba(255, 255, 255, 0.045);
-  --row-hover: rgba(255, 255, 255, 0.045);
-  --bg-hover: rgba(255, 255, 255, 0.045);
-  --active: rgba(255, 255, 255, 0.078);
-  --bg-active: rgba(255, 255, 255, 0.078);
+  /* Interaction Layers */
+  --hover: rgba(240, 236, 228, 0.048);
+  --row-hover: rgba(240, 236, 228, 0.048);
+  --bg-hover: rgba(240, 236, 228, 0.048);
+  --active: rgba(207, 168, 110, 0.10);
+  --bg-active: rgba(207, 168, 110, 0.10);
 
-  --ink: #F4F4F5;
-  --ink-2: #A1A1AA;
-  --muted: #A1A1AA;
-  --ink-3: #7D7D87;
-  --faint: #7D7D87;
-  --line: rgba(255, 255, 255, 0.078);
-  --hairline: rgba(255, 255, 255, 0.078);
-  --line-strong: rgba(255, 255, 255, 0.15);
-  --hairline-strong: rgba(255, 255, 255, 0.15);
-  --rim-top: inset 0 1px 0 rgba(255, 255, 255, 0.068);
-  --specular-top: inset 0 1px 0 rgba(255, 255, 255, 0.068);
+  /* Warm Pearl Ivory & Hairlines */
+  --ink: #F0ECE4;
+  --ink-2: #A3A8B3;
+  --muted: #A3A8B3;
+  --ink-3: #7B808C;
+  --faint: #7B808C;
+  --line: rgba(240, 236, 228, 0.08);
+  --hairline: rgba(240, 236, 228, 0.08);
+  --line-strong: rgba(240, 236, 228, 0.15);
+  --hairline-strong: rgba(240, 236, 228, 0.15);
+  --rim-top: inset 0 1px 0 rgba(244, 238, 226, 0.085);
+  --specular-top: inset 0 1px 0 rgba(244, 238, 226, 0.085);
+  --plate-shadow: 0 1px 3px rgba(0, 0, 0, 0.44), 0 1px 1px rgba(0, 0, 0, 0.28);
+  --well-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.48), 0 1px 0 rgba(244, 238, 226, 0.04);
+  --seg-well-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.36);
 
-  /* Primary CTA (Machined Ceramic White on Matte Carbon) */
-  --primary: #F4F4F5;
-  --cta-bg: #F4F4F5;
-  --primary-hover: #FFFFFF;
-  --cta-hover: #FFFFFF;
-  --on-primary: #09090A;
-  --cta-ink: #09090A;
-  --cta-shadow: 0 1px 3px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.90);
+  /* Primary CTA (Satin Champagne-Ivory Machined Key) */
+  --primary: #E9E3D7;
+  --cta-bg: linear-gradient(180deg, #F0EBE0 0%, #DFD8C8 100%);
+  --primary-hover: #F4EFE5;
+  --cta-hover: linear-gradient(180deg, #F7F2E8 0%, #E7E0D0 100%);
+  --on-primary: #121419;
+  --cta-ink: #121419;
+  --cta-shadow: 0 2px 10px -2px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.72);
 
-  /* Single Iconic Hardware Signal (Leica / Braun Vermilion) */
-  --accent: #FF4F1F;
-  --signal: #FF4F1F;
-  --accent-text: #FF6B42;
-  --signal-text: #FF6B42;
-  --accent-soft: rgba(255, 79, 31, 0.13);
-  --signal-soft: rgba(255, 79, 31, 0.13);
-  --signal-border: rgba(255, 79, 31, 0.34);
+  /* Signature Metallic Accent (Brushed Champagne Bronze) */
+  --bronze: #CFA86E;
+  --gold: #CFA86E;
+  --brass: #CFA86E;
+  --accent: #CFA86E;
+  --accent-text: #DEC08E;
+  --bronze-text: #DEC08E;
+  --gold-bright: #DEC08E;
+  --bronze-soft: rgba(207, 168, 110, 0.13);
+  --gold-soft: rgba(207, 168, 110, 0.13);
+  --brass-soft: rgba(207, 168, 110, 0.13);
+  --accent-soft: rgba(207, 168, 110, 0.13);
+  --bronze-border: rgba(207, 168, 110, 0.34);
+  --gold-border: rgba(207, 168, 110, 0.34);
+  --brass-border: rgba(207, 168, 110, 0.34);
 
-  /* Satin Brushed Brass */
-  --brass: #D9A74A;
-  --gold: #D9A74A;
-  --warn: #D9A74A;
-  --gold-bright: #E8BA62;
-  --brass-soft: rgba(217, 167, 74, 0.12);
-  --gold-soft: rgba(217, 167, 74, 0.12);
-  --warn-soft: rgba(217, 167, 74, 0.12);
-  --brass-border: rgba(217, 167, 74, 0.30);
-  --gold-border: rgba(217, 167, 74, 0.30);
-  --warn-border: rgba(217, 167, 74, 0.30);
+  /* High-Trust / Wax-Seal Accent (Oxblood Carmine, strictly <2%) */
+  --signal: #DF5852;
+  --signal-text: #EB736E;
+  --signal-soft: rgba(223, 88, 82, 0.13);
+  --signal-border: rgba(223, 88, 82, 0.34);
 
-  /* Monochrome Verified / OK */
-  --ok: #E4E4E7;
-  --ok-soft: rgba(255, 255, 255, 0.08);
-  --ok-border: rgba(255, 255, 255, 0.18);
-
-  /* Precision Crimson */
-  --danger: #F05252;
-  --danger-bg: #DC2626;
-  --danger-hover: #EF4444;
-  --danger-soft: rgba(240, 82, 82, 0.13);
-  --danger-border: rgba(240, 82, 82, 0.32);
-  --danger-shadow: 0 1px 3px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  /* Semantic Statuses */
+  --warn: #D8AD60;
+  --warn-soft: rgba(216, 173, 96, 0.12);
+  --warn-border: rgba(216, 173, 96, 0.30);
+  --ok: #7FB59C;
+  --ok-soft: rgba(127, 181, 156, 0.11);
+  --ok-border: rgba(127, 181, 156, 0.28);
+  --danger: #E25B55;
+  --danger-bg: linear-gradient(180deg, #CF4640 0%, #B33530 100%);
+  --danger-hover: linear-gradient(180deg, #DC524C 0%, #C03D37 100%);
+  --danger-soft: rgba(226, 91, 85, 0.13);
+  --danger-border: rgba(226, 91, 85, 0.34);
+  --danger-shadow: 0 2px 10px -2px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.16);
 
   /* Controls & Focus */
-  --focus: rgba(244, 244, 245, 0.44);
-  --focus-soft: rgba(255, 255, 255, 0.09);
-  --toggle-off: #27272A;
-  --toggle-on: #F4F4F5;
-  --switch-thumb: #A1A1AA;
-  --switch-thumb-on: #09090A;
-  --switch-on-bg: #F4F4F5;
+  --focus: rgba(207, 168, 110, 0.58);
+  --focus-soft: rgba(207, 168, 110, 0.15);
+  --toggle-off: #2A2D36;
+  --toggle-on: #CFA86E;
+  --switch-thumb: #A3A8B3;
+  --switch-thumb-on: #121419;
+  --switch-on-bg: linear-gradient(180deg, #D9B780 0%, #C49B5F 100%);
   --switch-on-glow: none;
-  --seg: #141417;
-  --seg-on: #242429;
-  --popover-bg: #161619;
-  --popover-shadow: 0 18px 44px -8px rgba(0, 0, 0, 0.78), 0 0 0 1px rgba(255, 255, 255, 0.09);
+  --seg: #13151A;
+  --seg-on: #242731;
+  --popover-bg: #1D2028;
+  --popover-shadow: 0 20px 48px -10px rgba(0, 0, 0, 0.78), 0 0 0 1px rgba(240, 236, 228, 0.09);
 
   color-scheme: dark;
 }
@@ -322,9 +372,9 @@ html {
   font-optical-sizing: auto;
 }
 
-/* Short prompt contextual hairline moods (calm -> transparent, amber -> brass, danger -> crimson). */
+/* Short prompt contextual hairline moods (calm -> transparent, amber -> bronze, danger -> carmine). */
 body[data-prompt-mood="amber"] {
-  --prompt-rule: var(--brass);
+  --prompt-rule: var(--bronze);
 }
 body[data-prompt-mood="danger"] {
   --prompt-rule: var(--danger);
@@ -433,7 +483,7 @@ html:lang(zh-CN) h2 {
   color: var(--ink-2);
   transition: opacity 180ms var(--ease-micro);
 }
-/* Machined 28px anodized hardware tile (monochrome, tinted crimson only in danger mood). */
+/* Machined 28px gallery hardware plate with overhead bevel and subtle contact depth. */
 .from-badge {
   flex: none;
   width: 28px;
@@ -441,11 +491,16 @@ html:lang(zh-CN) h2 {
   border-radius: 7px;
   background: var(--elevated);
   border: 1px solid var(--line-strong);
-  box-shadow: var(--rim-top);
+  box-shadow: var(--rim-top), var(--plate-shadow);
   color: var(--ink-2);
   display: grid;
   place-items: center;
   transition: color 180ms var(--ease-iris), border-color 180ms var(--ease-iris), background-color 180ms var(--ease-iris);
+}
+body[data-prompt-mood="amber"] .from-badge {
+  color: var(--bronze-text);
+  border-color: var(--bronze-border);
+  background: var(--bronze-soft);
 }
 body[data-prompt-mood="danger"] .from-badge {
   color: var(--danger);
@@ -470,7 +525,7 @@ h1 {
 h1 code, .mono { font-family: var(--mono); font-size: .86em; letter-spacing: 0; }
 .sub { margin: -12px 0 18px; color: var(--ink-2); font-size: 13px; overflow-wrap: anywhere; user-select: text; }
 
-/* Precision recessed input well. */
+/* Precision machined recessed input well with subtle overhead bevel and tactile depth. */
 .field {
   position: relative;
   z-index: 1;
@@ -479,6 +534,7 @@ h1 code, .mono { font-family: var(--mono); font-size: .86em; letter-spacing: 0; 
   border: 1px solid var(--line-strong);
   border-radius: 8px;
   padding: 9px 6px 4px 13px;
+  box-shadow: var(--rim-top), var(--well-shadow);
   transition: border-color 140ms var(--ease-micro), box-shadow 140ms var(--ease-micro), background-color 140ms var(--ease-micro);
 }
 .field:focus-within,
@@ -487,8 +543,9 @@ h1 code, .mono { font-family: var(--mono); font-size: .86em; letter-spacing: 0; 
 }
 .field + .field { margin-top: 10px; }
 .field:focus-within {
-  border-color: var(--ink);
-  box-shadow: 0 0 0 2px var(--focus-soft);
+  background: color-mix(in srgb, var(--surface) 62%, var(--well));
+  border-color: var(--bronze);
+  box-shadow: var(--rim-top), 0 0 0 3px var(--focus-soft), var(--plate-shadow);
 }
 .label {
   display: flex; align-items: center; gap: 10px; padding-right: 10px;
@@ -496,11 +553,11 @@ h1 code, .mono { font-family: var(--mono); font-size: .86em; letter-spacing: 0; 
 }
 .label.plain { font-family: var(--sans); letter-spacing: 0; }
 .label span:first-child { overflow-wrap: anywhere; user-select: text; }
-.tag { font: 500 11.5px/1.4 var(--sans); color: var(--brass); white-space: nowrap; letter-spacing: 0; }
+.tag { font: 500 11.5px/1.4 var(--sans); color: var(--bronze-text); white-space: nowrap; letter-spacing: 0; }
 .tag.group {
   display: inline-flex; align-items: center;
   padding: 1px 7px; border-radius: 5px;
-  background: var(--active);
+  background: var(--tonal);
   border: 1px solid var(--line);
   color: var(--ink-2); font: 500 11px/1.45 var(--mono);
   max-width: 14em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
@@ -527,6 +584,14 @@ h1 code, .mono { font-family: var(--mono); font-size: .86em; letter-spacing: 0; 
 .entry textarea.masked { -webkit-text-security: disc; }
 .entry input::placeholder, .entry textarea::placeholder { color: var(--ink-3); letter-spacing: 0; font: 14.5px/1.4 var(--sans); }
 
+/* Thin refined scrollbars across short-prompt containers. */
+h1::-webkit-scrollbar,
+.entry textarea::-webkit-scrollbar { width: 6px; height: 6px; }
+h1::-webkit-scrollbar-track,
+.entry textarea::-webkit-scrollbar-track { background: transparent; }
+h1::-webkit-scrollbar-thumb,
+.entry textarea::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 999px; }
+
 .icon {
   flex: none; width: 34px; height: 34px; border: 0; background: none; color: var(--ink-3);
   display: grid; place-items: center; cursor: pointer; border-radius: 6px;
@@ -543,7 +608,7 @@ h1 code, .mono { font-family: var(--mono); font-size: .86em; letter-spacing: 0; 
 .peek[aria-pressed="true"] .on { display: none; }
 .peek[aria-pressed="true"] .off { display: block; }
 .gen-btn:hover,
-.gen-btn[aria-expanded="true"] { color: var(--ink); background: var(--active); }
+.gen-btn[aria-expanded="true"] { color: var(--bronze-text); background: var(--bronze-soft); }
 .gen-btn .check-ico { display: none; }
 .gen-btn.generated { color: var(--ok); }
 .gen-btn.generated .spark-ico { display: none; }
@@ -556,9 +621,9 @@ h1 code, .mono { font-family: var(--mono); font-size: .86em; letter-spacing: 0; 
   margin: 6px 2px 0;
   padding: 6px 8px 6px 11px;
   border-radius: 8px;
-  background: var(--brass-soft);
-  border: 1px solid var(--brass-border);
-  color: var(--brass);
+  background: var(--warn-soft);
+  border: 1px solid var(--warn-border);
+  color: var(--warn);
   font: 400 12px/1.4 var(--sans);
   display: flex;
   align-items: center;
@@ -567,9 +632,10 @@ h1 code, .mono { font-family: var(--mono); font-size: .86em; letter-spacing: 0; 
 }
 .space-warn-btn {
   flex: none;
-  border: 1px solid var(--brass-border);
+  border: 1px solid var(--warn-border);
   background: var(--elevated);
-  color: var(--brass);
+  color: var(--warn);
+  box-shadow: var(--rim-top), var(--plate-shadow);
   font: 500 11.5px/1 var(--sans);
   padding: 5px 9px;
   border-radius: 6px;
@@ -577,36 +643,26 @@ h1 code, .mono { font-family: var(--mono); font-size: .86em; letter-spacing: 0; 
   white-space: nowrap;
   transition: background-color 130ms var(--ease-micro), color 130ms var(--ease-micro), transform 160ms var(--spring-detent);
 }
-.space-warn-btn:hover { background: var(--brass-soft); color: var(--ink); }
+.space-warn-btn:hover { background: var(--warn-soft); color: var(--ink); }
 .space-warn-btn:active:not(:disabled) { transform: scale(0.96); transition-duration: 70ms; }
 
-/* Biometric Windows Hello inline handoff bar with razor-sharp 2px Leica Vermilion edge notch. */
+/* Calm, authoritative biometric readiness plate for Windows Hello handoff. */
 .hello-note {
-  position: relative;
   margin-top: 14px;
-  padding: 8px 11px 8px 13px;
+  padding: 9px 12px;
   border-radius: 8px;
-  background: var(--elevated);
-  border: 1px solid var(--line-strong);
+  background: var(--tonal);
+  border: 1px solid var(--bronze-border);
+  box-shadow: var(--rim-top);
   color: var(--ink-2);
-  font: 500 12px/1.42 var(--sans);
+  font: 500 12px/1.44 var(--sans);
   display: flex;
   align-items: center;
-  gap: 8px;
-}
-.hello-note::before {
-  content: "";
-  position: absolute;
-  left: -1px;
-  top: 7px;
-  bottom: 7px;
-  width: 2px;
-  border-radius: 1px;
-  background: var(--signal);
+  gap: 9px;
 }
 .hello-note svg {
   flex: none;
-  color: var(--signal);
+  color: var(--bronze-text);
 }
 
 /* Precision random secret generator popover with discrete enter/exit transition. */
@@ -626,7 +682,7 @@ h1 code, .mono { font-family: var(--mono); font-size: .86em; letter-spacing: 0; 
   border-radius: 9px;
   background: var(--popover-bg);
   border: 1px solid var(--line-strong);
-  box-shadow: var(--popover-shadow);
+  box-shadow: var(--rim-top), var(--popover-shadow);
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -678,7 +734,7 @@ h1 code, .mono { font-family: var(--mono); font-size: .86em; letter-spacing: 0; 
 .row > span:first-child, .row > label:first-child { font-size: 13px; color: var(--ink-2); }
 .row > label:first-child { cursor: pointer; }
 
-/* Precision flat segmented rail + crisp sliding indicator. */
+/* Precision recessed segmented rail + machined sliding indicator plate. */
 .seg {
   position: relative;
   display: flex;
@@ -687,6 +743,7 @@ h1 code, .mono { font-family: var(--mono); font-size: .86em; letter-spacing: 0; 
   border-radius: 8px;
   background: var(--seg);
   border: 1px solid var(--line);
+  box-shadow: var(--seg-well-shadow);
 }
 .seg button {
   position: relative;
@@ -706,7 +763,7 @@ h1 code, .mono { font-family: var(--mono); font-size: .86em; letter-spacing: 0; 
   background: var(--seg-on);
   color: var(--ink);
   font-weight: 600;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08), 0 0 0 1px var(--line);
+  box-shadow: var(--rim-top), var(--plate-shadow), 0 0 0 1px var(--line);
 }
 .seg.has-indicator button[aria-checked="true"] {
   background: transparent;
@@ -720,7 +777,7 @@ h1 code, .mono { font-family: var(--mono); font-size: .86em; letter-spacing: 0; 
   pointer-events: none;
   border-radius: 6px;
   background: var(--seg-on);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08), 0 0 0 1px var(--line);
+  box-shadow: var(--rim-top), var(--plate-shadow), 0 0 0 1px var(--line);
   will-change: transform, width, height;
   transition:
     transform 240ms var(--spring-detent),
@@ -732,7 +789,7 @@ h1 code, .mono { font-family: var(--mono); font-size: .86em; letter-spacing: 0; 
   transition: none !important;
 }
 
-/* Precision Leica / Dieter Rams hardware rocker switch. */
+/* Precision machined hardware rocker switch. */
 .switch {
   position: relative;
   flex: none;
@@ -743,7 +800,8 @@ h1 code, .mono { font-family: var(--mono); font-size: .86em; letter-spacing: 0; 
   cursor: pointer;
   padding: 0;
   background: var(--toggle-off);
-  transition: background-color 180ms var(--ease-iris), border-color 180ms var(--ease-iris);
+  box-shadow: inset 0 1px 2px rgba(21, 27, 38, 0.12);
+  transition: background-color 180ms var(--ease-iris), border-color 180ms var(--ease-iris), box-shadow 180ms var(--ease-iris);
 }
 .switch::after {
   content: "";
@@ -803,7 +861,7 @@ h1 code, .mono { font-family: var(--mono); font-size: .86em; letter-spacing: 0; 
   stroke-dashoffset: 43.9823;
 }
 .plain-urgent {
-  color: var(--brass);
+  color: var(--warn);
 }
 
 footer {
@@ -819,16 +877,16 @@ footer {
 .countdown-pill {
   margin-right: auto;
   font: 500 12px/1 var(--mono);
-  color: var(--brass);
+  color: var(--bronze-text);
   font-variant-numeric: tabular-nums;
   padding: 4px 8px;
   border-radius: 6px;
-  background: var(--brass-soft);
-  border: 1px solid var(--brass-border);
+  background: var(--bronze-soft);
+  border: 1px solid var(--bronze-border);
 }
 body.finished .countdown-pill { display: none; }
 
-/* Industrial hardware keys: solid monochrome contrast with clean 0.98 press detent. */
+/* Sculpted gallery action keys: crisp overhead bevel, tactile contact depth, clean press detent. */
 .btn {
   position: relative;
   overflow: hidden;
@@ -839,7 +897,7 @@ body.finished .countdown-pill { display: none; }
   border: 1px solid var(--line-strong);
   background: var(--elevated);
   color: var(--ink);
-  box-shadow: var(--rim-top);
+  box-shadow: var(--rim-top), var(--plate-shadow);
   transition:
     opacity 150ms var(--ease-micro),
     background-color 140ms var(--ease-micro),
@@ -849,11 +907,11 @@ body.finished .countdown-pill { display: none; }
     transform 160ms var(--spring-detent);
 }
 .btn:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--ink) 4.5%, var(--elevated));
+  background: color-mix(in srgb, var(--ink) 4%, var(--elevated));
   border-color: color-mix(in srgb, var(--ink) 26%, transparent);
 }
 .btn:active:not(:disabled) {
-  transform: scale(0.98);
+  transform: translateY(0.5px) scale(0.985);
   transition-duration: 70ms;
 }
 .btn.primary {
@@ -869,7 +927,7 @@ body.finished .countdown-pill { display: none; }
 }
 .btn.danger {
   background: var(--danger-bg);
-  color: #FFFFFF;
+  color: #FAF8F3;
   border-color: transparent;
   box-shadow: var(--danger-shadow);
   min-width: 84px;
@@ -890,16 +948,16 @@ button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
   box-shadow: var(--danger-shadow), 0 0 0 2px var(--bg), 0 0 0 4px var(--danger);
 }
 
-/* Matte Carbon dark-mode keycap elevation for segmented indicators. */
+/* Velvet Obsidian dark-mode machined keycap elevation for segmented indicators. */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .seg-indicator,
   :root:not([data-theme="light"]) .seg:not(.has-indicator) button[aria-checked="true"] {
-    box-shadow: var(--rim-top), 0 1px 3px rgba(0, 0, 0, 0.42), 0 0 0 1px var(--line-strong);
+    box-shadow: var(--rim-top), 0 2px 5px rgba(0, 0, 0, 0.48), 0 0 0 1px var(--line-strong);
   }
 }
 html[data-theme="dark"] .seg-indicator,
 html[data-theme="dark"] .seg:not(.has-indicator) button[aria-checked="true"] {
-  box-shadow: var(--rim-top), 0 1px 3px rgba(0, 0, 0, 0.42), 0 0 0 1px var(--line-strong);
+  box-shadow: var(--rim-top), 0 2px 5px rgba(0, 0, 0, 0.48), 0 0 0 1px var(--line-strong);
 }
 
 /* Native dismiss X strictly above .done (10 > 3) so timed-out windows remain dismissible. */
@@ -916,15 +974,15 @@ html[data-theme="dark"] .seg:not(.has-indicator) button[aria-checked="true"] {
 .x:active:not(:disabled) { transform: scale(0.94); transition-duration: 70ms; }
 body.native .x { display: grid; }
 
-/* The last half minute before the request gives up: crisp 2px brushed brass countdown bar. */
+/* The last half minute before the request gives up: crisp 2px brushed champagne bronze countdown bar. */
 .timer {
   position: fixed; top: 0; left: 0; z-index: 4; width: 100%; height: 2px;
-  background: var(--brass);
+  background: var(--bronze);
   transform-origin: left center; transition: transform 1s linear;
 }
 body.finished .timer { display: none; }
 
-/* Pure monochrome precision medallion (.done z-index 3 strictly below .x z-index 10). */
+/* Precision completion medallion (.done z-index 3 strictly below .x z-index 10). */
 .done {
   position: fixed; inset: 0; z-index: 3;
   background: var(--bg);
@@ -943,7 +1001,7 @@ body.finished .timer { display: none; }
   position: absolute;
   inset: 10px;
   border-radius: 999px;
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--bronze-border);
   opacity: 0;
   transform: scale(0.92);
 }

@@ -157,6 +157,7 @@ test("reads token from --token-file, serves /healthz without auth or vault unloc
     transport: "streamable-http",
     hardened: process.execArgv.includes("--disable-sigusr1"),
     activeRequests: 0,
+    unlockedCached: false,
   });
   assert.equal(vault.hasCachedKey(), false);
 

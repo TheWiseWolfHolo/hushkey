@@ -1,6 +1,6 @@
 {
   "name": "hushkey",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Let AI agents use your secrets without ever seeing them. A native-feeling prompt collects the value, an encrypted local vault keeps it, and commands get it as environment variables.",
   "type": "module",
   "license": "MIT",

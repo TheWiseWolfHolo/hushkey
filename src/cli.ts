@@ -6,9 +6,9 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { readActivity, record, type Activity } from "./audit.js";
-import { findClientConfigs, HARDEN_FLAG, setupClients } from "./clients.js";
+import { findClientConfigs, formatClientName, HARDEN_FLAG, setupClients } from "./clients.js";
 import { PageError, preferEnglishUi, promptForPassphrase, promptForReveal, promptForSecret } from "./dialog.js";
-import { doctor, latestBackup, probeHttpService, staleVaultCopies } from "./doctor.js";
+import { doctor, findDefaultPqcPublicKey, latestBackup, probeHttpService, staleVaultCopies } from "./doctor.js";
 import { writeFilePrivate } from "./fsx.js";
 import { changeDetails, confirmExportToKey, confirmOverwrite, removeSecrets, renameWithConsent, type Decision } from "./guard.js";
 import { formatBackupTimestamp, openControlCenter, parseEnvText, parseKeyBundleText, prepareExportFile } from "./manager.js";
@@ -27,6 +27,7 @@ import {
   exportVault,
   exportVaultPqc,
   getMeta,
+  groupKey,
   importVault,
   importVaultPqc,
   inspectBackup,
@@ -38,7 +39,9 @@ import {
   needsInteractiveUnlock,
   normalizeGroup,
   normalizeName,
+  normalizeScopeCwd,
   peekSecret,
+  readRuntimeState,
   recoverVault,
   revokeAllTemporaryAccess,
   revokeTemporaryAccess,
@@ -66,9 +69,9 @@ Usage
                                       search stored secrets by name, purpose or group
   hushkey groups [--json]             list groups and secret counts
   hushkey dupes [--json]              names that hold the same value, found without decrypting
-  hushkey grants [--name <NAME>] [--revoke <NAME> | --revoke-all] [--json]
+  hushkey grants [--name <NAME>] [--client <client>] [--cwd <dir>] [--revoke <NAME> | --revoke-all] [--json]
                                       list or revoke active temporary approval grants
-  hushkey meta <NAME> [--purpose <text>] [--group <label>] [--expires ...] [--confirm]
+  hushkey meta <NAME...> [--purpose <text>] [--group <label>] [--expires ...] [--confirm]
                                       change details without touching the value
   hushkey get <NAME>                  show one secret in plaintext after window confirmation
   hushkey dump [--format table|json|env] [--out <FILE>] [--force]
@@ -361,7 +364,7 @@ async function runStatusCommand(rest: string[]): Promise<number> {
   const [secrets, httpService] = await Promise.all([listSecrets(), probeHttpService()]);
   const vs = vaultStatus();
   const now = Date.now();
-  const groupsCount = new Set(secrets.map((s) => s.group).filter((g): g is string => Boolean(g))).size;
+  const groupsCount = new Set(secrets.map((s) => groupKey(s.group)).filter(Boolean)).size;
   const duplicateGroupsCount = computeDuplicateGroups(secrets).length;
   const expiringSoonCount = secrets.filter(
     (s) => s.expiresAt !== null && Date.parse(s.expiresAt) - now <= SEVEN_DAYS_MS,
@@ -376,8 +379,12 @@ async function runStatusCommand(rest: string[]): Promise<number> {
         ? vs.secrets
         : vs.changes.filter((at) => Date.parse(at) > backup.at).length;
   const staleCopiesCount = staleVaultCopies().length;
-  const unlockedCached = isUnlockedCached();
-  const interactiveUnlock = needsInteractiveUnlock();
+  const rt = readRuntimeState();
+  const sharedUnlocked =
+    httpService.unlockedCached === true ||
+    Boolean(!isSideVault() && rt?.unlockedUntilMs && rt.unlockedUntilMs > now);
+  const unlockedCached = isUnlockedCached() || sharedUnlocked;
+  const interactiveUnlock = vs.lockMode !== "none" && !unlockedCached && needsInteractiveUnlock();
 
   const payload = {
     version: VERSION,
@@ -450,15 +457,20 @@ async function runStatusCommand(rest: string[]): Promise<number> {
 async function runGroupsCommand(rest: string[]): Promise<number> {
   const { values } = parseArgs({ args: rest, options: { json: { type: "boolean" } } });
   const secrets = await listSecrets();
-  const counts = new Map<string, number>();
+  const counts = new Map<string, { group: string; count: number }>();
   let ungrouped = 0;
   for (const s of secrets) {
-    if (s.group) counts.set(s.group, (counts.get(s.group) ?? 0) + 1);
-    else ungrouped++;
+    const group = normalizeGroup(s.group);
+    if (group) {
+      const key = groupKey(group);
+      const existing = counts.get(key);
+      if (existing) existing.count++;
+      else counts.set(key, { group, count: 1 });
+    } else {
+      ungrouped++;
+    }
   }
-  const groups = [...counts.entries()]
-    .sort((a, b) => a[0].localeCompare(b[0]))
-    .map(([group, count]) => ({ group, count }));
+  const groups = [...counts.values()].sort((a, b) => a.group.localeCompare(b.group));
   if (values.json) {
     console.log(JSON.stringify({ groups, ungrouped }, null, 2));
     return 0;
@@ -478,6 +490,8 @@ async function runGrantsCommand(rest: string[]): Promise<number> {
     args: rest,
     options: {
       name: { type: "string" },
+      client: { type: "string" },
+      cwd: { type: "string" },
       revoke: { type: "string" },
       "revoke-all": { type: "boolean" },
       json: { type: "boolean" },
@@ -489,24 +503,54 @@ async function runGrantsCommand(rest: string[]): Promise<number> {
   if (values.name !== undefined && (values.revoke !== undefined || values["revoke-all"])) {
     throw new Error("--name cannot be combined with --revoke or --revoke-all.");
   }
+  if (values["revoke-all"] && (values.client !== undefined || values.cwd !== undefined)) {
+    throw new Error("--client and --cwd filters cannot be combined with --revoke-all.");
+  }
+
+  const clientRaw = values.client?.trim() || undefined;
+  const clientLower = clientRaw?.toLowerCase();
+  const formattedClientLower = clientRaw ? formatClientName(clientRaw)?.toLowerCase() : undefined;
+  const cwdFilter = values.cwd?.trim() ? normalizeScopeCwd(values.cwd.trim()) : undefined;
 
   if (values.revoke !== undefined) {
     const name = normalizeName(values.revoke);
     const meta = await getMeta(name);
     if (!meta) throw new Error(`Not stored or expired: ${name}`);
-    const priorGrants = meta.grants?.length ?? 0;
-    const revoked = await revokeTemporaryAccess(
-      name,
-      undefined,
-      undefined,
-      cliUnlockReason(`解锁以撤销临时放行 (${name})`, `Unlock to revoke temporary grants (${name})`),
-    );
-    if (revoked) {
-      record({ event: "revoke", secrets: [name], client: "hushkey CLI", detail: "all grants" });
+    const now = Date.now();
+    const activeBefore = (meta.grants ?? []).filter((g) => Date.parse(g.until) > now);
+    const reason = cliUnlockReason(`解锁以撤销临时放行 (${name})`, `Unlock to revoke temporary grants (${name})`);
+    let revokedCount = 0;
+    let detail = "all grants";
+
+    if (clientRaw === undefined && cwdFilter === undefined) {
+      const revoked = await revokeTemporaryAccess(name, undefined, undefined, reason);
+      revokedCount = revoked ? Math.max(activeBefore.length, 1) : 0;
+    } else {
+      const matched = activeBefore.filter((g) => {
+        if (clientLower !== undefined) {
+          const gLower = g.client.toLowerCase();
+          if (gLower !== clientLower && (formattedClientLower === undefined || gLower !== formattedClientLower)) return false;
+        }
+        if (cwdFilter !== undefined) {
+          if (g.cwd !== cwdFilter && normalizeScopeCwd(g.cwd) !== cwdFilter) return false;
+        }
+        return true;
+      });
+      for (const g of matched) {
+        if (await revokeTemporaryAccess(name, { client: g.client, cwd: g.cwd }, undefined, reason)) {
+          revokedCount++;
+        }
+      }
+      if (clientRaw !== undefined && cwdFilter !== undefined) detail = `${formatClientName(clientRaw) ?? clientRaw} in ${cwdFilter}`;
+      else if (clientRaw !== undefined) detail = `client=${formatClientName(clientRaw) ?? clientRaw}`;
+      else detail = `cwd=${cwdFilter}`;
     }
-    const revokedCount = revoked ? Math.max(priorGrants, 1) : 0;
+
+    if (revokedCount > 0) {
+      record({ event: "revoke", secrets: [name], client: "hushkey CLI", detail });
+    }
     if (values.json) {
-      console.log(JSON.stringify({ revoked: revokedCount, secret: name, secretsAffected: revoked ? 1 : 0 }, null, 2));
+      console.log(JSON.stringify({ revoked: revokedCount, secret: name, secretsAffected: revokedCount > 0 ? 1 : 0 }, null, 2));
       return 0;
     }
     console.log(
@@ -553,6 +597,8 @@ async function runGrantsCommand(rest: string[]): Promise<number> {
     if (filterName && s.name !== filterName) continue;
     if (!s.grants || s.grants.length === 0) continue;
     for (const g of s.grants) {
+      if (clientLower !== undefined && !g.client.toLowerCase().includes(clientLower)) continue;
+      if (cwdFilter !== undefined && g.cwd !== cwdFilter && normalizeScopeCwd(g.cwd) !== cwdFilter) continue;
       grants.push({ secret: s.name, client: g.client, until: g.until, cwd: g.cwd });
     }
   }
@@ -765,7 +811,7 @@ const COMPLETION_FLAGS: Record<string, readonly string[]> = {
   search: ["--group", "--guarded", "--unguarded", "--expiring", "--json", "--help"],
   groups: ["--json", "--help"],
   dupes: ["--json", "--help"],
-  grants: ["--name", "--revoke", "--revoke-all", "--json", "--help"],
+  grants: ["--name", "--client", "--cwd", "--revoke", "--revoke-all", "--json", "--help"],
   meta: ["--purpose", "--group", "--expires", "--confirm", "--help"],
   get: ["--help"],
   dump: ["--format", "-f", "--out", "-o", "--force", "--help"],
@@ -1157,17 +1203,19 @@ async function main(argv: string[]): Promise<number> {
         allowPositionals: true,
         options: { purpose: { type: "string" }, group: { type: "string" }, expires: { type: "string" }, confirm: { type: "boolean" } },
       });
-      if (positionals.length !== 1) throw new Error("Usage: hushkey meta <NAME> [--purpose <text>] [--group <label>] [--expires 1h|1d|7d|30d|never] [--confirm]");
-      const name = normalizeName(positionals[0]!);
+      if (positionals.length === 0) throw new Error("Usage: hushkey meta <NAME...> [--purpose <text>] [--group <label>] [--expires 1h|1d|7d|30d|never] [--confirm]");
+      const names = [...new Set(positionals.map((raw) => normalizeName(raw)))];
       const expires = values.expires === undefined ? undefined : EXPIRY_CHOICES.find((choice) => choice === values.expires);
       if (values.expires !== undefined && !expires) throw new Error(`--expires must be one of ${EXPIRY_CHOICES.join(", ")}`);
       if (values.purpose === undefined && values.group === undefined && !expires && !values.confirm) {
         throw new Error("Nothing to change. Pass --purpose, --group, --expires or --confirm.");
       }
       // Turning the question off stays in the manager window, where the user is the one clicking.
-      const { decision, changed } = await changeDetails(name, { purpose: values.purpose, group: values.group, expires, confirm: values.confirm ? true : undefined }, CLI);
-      if (!went(decision)) return 1;
-      console.log(changed.length > 0 ? `Updated ${name} (${changed.join(", ")}).` : `${name} already has these details.`);
+      for (const name of names) {
+        const { decision, changed } = await changeDetails(name, { purpose: values.purpose, group: values.group, expires, confirm: values.confirm ? true : undefined }, CLI);
+        if (!went(decision)) return 1;
+        console.log(changed.length > 0 ? `Updated ${name} (${changed.join(", ")}).` : `${name} already has these details.`);
+      }
       return 0;
     }
 
@@ -1288,6 +1336,10 @@ async function main(argv: string[]): Promise<number> {
         );
       } else {
         console.log(`Stored ${names.length} secrets (${done.added.length} new, ${done.replaced.length} replaced, ${done.skipped.length} skipped).`);
+        const dupeEntries = Object.entries(done.duplicates);
+        if (dupeEntries.length > 0) {
+          console.log(`Duplicates detected: ${dupeEntries.map(([k, others]) => `${k}=${others.join(",")}`).join("; ")}.`);
+        }
       }
       return 0;
     }
@@ -1703,10 +1755,9 @@ async function main(argv: string[]): Promise<number> {
         },
       });
       if (positionals.length > 0) throw new Error("Usage: hushkey backup [--to <PUBKEY>] [--sign <PRIVKEY>] [--dir <DIR>]");
-      const defaultPub = join(dataDir(), "backup.pub.json");
-      const to = values.to ?? process.env.HUSHKEY_BACKUP_PUBKEY ?? (existsSync(defaultPub) ? defaultPub : undefined);
+      const to = values.to ?? findDefaultPqcPublicKey();
       if (values.sign && !to) {
-        throw new Error(`--sign requires --to <PUBKEY_FILE> (or HUSHKEY_BACKUP_PUBKEY / ${defaultPub}).`);
+        throw new Error(`--sign requires --to <PUBKEY_FILE> (or HUSHKEY_BACKUP_PUBKEY, ${join(dataDir(), "backup.pub.json")}, or ${join(dataDir(), "keys", "*.pub.json")}).`);
       }
       const sign = values.sign ?? (to ? process.env.HUSHKEY_BACKUP_SIGNKEY : undefined);
       const dir = resolve(values.dir ?? process.env.HUSHKEY_BACKUP_DIR ?? join(dataDir(), "backups"));
@@ -1780,10 +1831,18 @@ async function main(argv: string[]): Promise<number> {
       if (values.key || values.verify) {
         throw new Error("This is a passphrase backup; --key and --verify apply only to ML-KEM-1024 backups.");
       }
+      let passphraseForImport: string | undefined;
+      let previewOverwrite: { replaced: string[]; turnsOffAsking?: boolean | undefined } | undefined;
       const outcome = await promptForPassphrase({ mode: "import", file }, async (passphrase) => {
         try {
+          if (values.overwrite) {
+            const preview = await importVault(content, passphrase, { overwrite: true, dryRun: true });
+            passphraseForImport = passphrase;
+            previewOverwrite = { replaced: preview.replaced, turnsOffAsking: preview.turnsOffAsking };
+            return preview;
+          }
           return await importVault(content, passphrase, {
-            overwrite: Boolean(values.overwrite),
+            overwrite: false,
             reason: cliUnlockReason("解锁以导入加密备份", "Unlock to import encrypted backup"),
           });
         } catch (error) {
@@ -1795,7 +1854,31 @@ async function main(argv: string[]): Promise<number> {
         console.error(outcome.status === "declined" ? "Cancelled." : "Timed out.");
         return 1;
       }
-      const { added, replaced, skipped, invalid } = outcome.result;
+      let finalResult = outcome.result;
+      if (values.overwrite && passphraseForImport !== undefined) {
+        let allowedOverwrite: Set<string> | undefined;
+        if (previewOverwrite && previewOverwrite.replaced.length > 0) {
+          const stored = new Map((await listSecrets()).map((meta) => [meta.name, meta]));
+          if (
+            !went(
+              await confirmOverwrite(
+                previewOverwrite.replaced.map((name) => ({ name, purpose: stored.get(name)?.purpose })),
+                CLI,
+                { turnsOffAsking: Boolean(previewOverwrite.turnsOffAsking) },
+              ),
+            )
+          ) {
+            return 1;
+          }
+          allowedOverwrite = new Set(previewOverwrite.replaced);
+        }
+        finalResult = await importVault(content, passphraseForImport, {
+          overwrite: true,
+          ...(allowedOverwrite ? { allowedOverwrite } : {}),
+          reason: cliUnlockReason("解锁以导入加密备份", "Unlock to import encrypted backup"),
+        });
+      }
+      const { added, replaced, skipped, invalid } = finalResult;
       if (added.length + replaced.length > 0) record({ event: "import", secrets: [...added, ...replaced], client: "hushkey CLI" });
       console.log(`Imported ${added.length + replaced.length} secrets (${added.length} new, ${replaced.length} replaced, ${skipped.length} skipped).`);
       if (invalid.length > 0) console.log(`Left out ${invalid.length} malformed entries: ${invalid.join(", ")}`);

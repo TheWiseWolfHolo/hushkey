@@ -1,11 +1,11 @@
 import { execFileSync, spawn } from "node:child_process";
 import { accessSync, constants, existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
-import { readActivity, record, type Activity } from "./audit.js";
+import { readActivity, record, type Activity, type ActivityCategory } from "./audit.js";
 import { findClientConfigs, formatClientName, setupClients } from "./clients.js";
 import { copyToClipboard } from "./clipboard.js";
-import { openManager, PageError, type ManagerAutostartStatus, type ManagerHandlers } from "./dialog.js";
-import { collectDoctorReport, latestBackup, probeHttpService, staleVaultCopies } from "./doctor.js";
+import { openManager, PageError, preferEnglishUi, type ManagerAutostartStatus, type ManagerHandlers } from "./dialog.js";
+import { collectDoctorReport, findDefaultPqcPublicKey, latestBackup, listBackupFiles, probeHttpService, staleVaultCopies } from "./doctor.js";
 import { ensurePrivateDir, writeFilePrivate } from "./fsx.js";
 import { findNativeWindow } from "./native.js";
 import { generatePqcKeypair, verifyPublicBundle, type PqcPrivateBundle, type PqcPublicBundle } from "./pqc.js";
@@ -30,8 +30,9 @@ import {
   migrateVault,
   normalizeName,
   peekSecret,
+  readRuntimeState,
   recoverVault,
-  relock,
+  relockAllProcesses,
   renameSecret,
   revokeAllTemporaryAccess,
   revokeTemporaryAccess,
@@ -244,6 +245,12 @@ function writeAutostartStatus(enabled: boolean): ManagerAutostartStatus {
   return { supported: true, enabled: false };
 }
 
+function mgrUnlockReason(zhAction: string, enAction: string): string {
+  return preferEnglishUi() ? `Hushkey · ${enAction}` : `Hushkey · ${zhAction}`;
+}
+
+const VALID_ACTIVITY_CATEGORIES = new Set<ActivityCategory>(["all", "run", "denied", "change", "changes", "reveal", "security"]);
+
 /**
  * Builds the full Control Center handler set. Isolated in this module so `cli.ts`, `mcp.ts`, and
  * `http-server.ts` never import or invoke raw vault mutation primitives outside `guard.ts`.
@@ -296,29 +303,37 @@ export function createManagerHandlers(cliPath: string): ManagerHandlers {
         throw error;
       }
     },
-    activity: (query) =>
-      readActivity({
+    activity: (query) => {
+      const cat = query?.category && VALID_ACTIVITY_CATEGORIES.has(query.category as ActivityCategory)
+        ? (query.category as ActivityCategory)
+        : undefined;
+      return readActivity({
         limit: query?.limit ?? 300,
         offset: query?.offset,
         event: query?.event as Activity["event"] | undefined,
         name: query?.name ? normalizeName(query.name) : undefined,
-      }),
+        category: cat,
+        badOnly: query?.badOnly,
+        client: query?.client,
+        query: query?.query,
+      });
+    },
     reveal: async (rawName, signal) => {
       const name = normalizeName(rawName);
-      const value = await peekSecret(name, signal, `Hushkey · 查看明文 (${name})`);
+      const value = await peekSecret(name, signal, mgrUnlockReason(`查看明文 (${name})`, `Reveal secret (${name})`));
       record({ event: "reveal", secrets: [name], client: "hushkey", detail: "view" });
       return value;
     },
     copySecret: async (rawName, signal) => {
       const name = normalizeName(rawName);
-      const value = await peekSecret(name, signal, `Hushkey · 复制密钥 (${name})`);
+      const value = await peekSecret(name, signal, mgrUnlockReason(`复制密钥 (${name})`, `Copy secret (${name})`));
       const ok = await copyToClipboard(value, { sensitive: true, clearAfterMs: 30_000 });
       if (ok) record({ event: "reveal", secrets: [name], client: "hushkey", detail: "copy" });
       return ok;
     },
     update: async (rawName, confirm, signal) => {
       const name = normalizeName(rawName);
-      const meta = await updateSecret(name, { confirm }, signal, `Hushkey · 更新策略 (${name})`);
+      const meta = await updateSecret(name, { confirm }, signal, mgrUnlockReason(`更新策略 (${name})`, `Update policy (${name})`));
       record({ event: "update", secrets: [name], client: "hushkey", detail: `confirm=${confirm}` });
       return meta;
     },
@@ -338,7 +353,7 @@ export function createManagerHandlers(cliPath: string): ManagerHandlers {
             overwrite,
             create,
             client: "hushkey",
-            reason: `Hushkey · 保存密钥 (${toName})`,
+            reason: mgrUnlockReason(`保存密钥 (${toName})`, `Save secret (${toName})`),
           },
           signal,
         );
@@ -359,13 +374,13 @@ export function createManagerHandlers(cliPath: string): ManagerHandlers {
     rename: async (from, to, signal) => {
       const fromName = normalizeName(from);
       const toName = normalizeName(to);
-      const meta = await renameSecret(fromName, toName, signal, `Hushkey · 密钥改名 (${fromName} → ${toName})`);
+      const meta = await renameSecret(fromName, toName, signal, mgrUnlockReason(`密钥改名 (${fromName} → ${toName})`, `Rename secret (${fromName} → ${toName})`));
       record({ event: "rename", secrets: [fromName, toName], client: "hushkey" });
       return meta;
     },
     revoke: async (name, target, signal) => {
       const normalized = normalizeName(name);
-      const revoked = await revokeTemporaryAccess(normalized, target, signal, `Hushkey · 撤销放行 (${normalized})`);
+      const revoked = await revokeTemporaryAccess(normalized, target, signal, mgrUnlockReason(`撤销放行 (${normalized})`, `Revoke grant (${normalized})`));
       if (revoked) {
         record({
           event: "revoke",
@@ -377,11 +392,13 @@ export function createManagerHandlers(cliPath: string): ManagerHandlers {
       return revoked;
     },
     revokeAll: async (signal) => {
-      const count = await revokeAllTemporaryAccess(signal, "Hushkey · 撤销全部临时放行");
+      const count = await revokeAllTemporaryAccess(signal, mgrUnlockReason("撤销全部临时放行", "Revoke all temporary grants"));
       if (count > 0) record({ event: "revoke", secrets: [], client: "hushkey", detail: `all grants (${count} secrets)` });
       return count;
     },
     status: () => {
+      const rt = readRuntimeState();
+      const crossProcessUnlocked = Boolean(rt?.unlockedUntilMs && rt.unlockedUntilMs > Date.now());
       try {
         const s = vaultStatus();
         const backup = latestBackup();
@@ -398,12 +415,13 @@ export function createManagerHandlers(cliPath: string): ManagerHandlers {
           lockMode: s.lockMode,
           v1Entries: s.v1Entries,
           v2Entries: s.v2Entries,
-          unlockedCached: isUnlockedCached(),
+          unlockedCached: isUnlockedCached() || crossProcessUnlocked,
           unfingerprinted: s.unfingerprinted,
           secretCount: s.secrets,
           unguardedCount: s.unguarded,
           latestBackupAt,
           changedSinceBackup,
+          defaultBackupPubKey: findDefaultPqcPublicKey() ?? null,
           staleCopies,
           dataDir: dataDir(),
           version: VERSION,
@@ -418,7 +436,8 @@ export function createManagerHandlers(cliPath: string): ManagerHandlers {
           lockMode,
           v1Entries: 0,
           v2Entries: 0,
-          unlockedCached: isUnlockedCached(),
+          unlockedCached: isUnlockedCached() || crossProcessUnlocked,
+          defaultBackupPubKey: findDefaultPqcPublicKey() ?? null,
           dataDir: dataDir(),
           version: VERSION,
           damaged: error instanceof Error ? error.message : String(error),
@@ -427,7 +446,7 @@ export function createManagerHandlers(cliPath: string): ManagerHandlers {
       }
     },
     relock: () => {
-      relock();
+      relockAllProcesses();
     },
     copy: (text) => copyToClipboard(text, { sensitive: true, clearAfterMs: 30_000 }),
     remove: async (rawName) => {
@@ -451,8 +470,8 @@ export function createManagerHandlers(cliPath: string): ManagerHandlers {
       }
       const reason =
         normalized.length === 1
-          ? `Hushkey · 批量更新 (${normalized[0]})`
-          : `Hushkey · 批量更新 (${normalized.length} 把密钥)`;
+          ? mgrUnlockReason(`批量更新 (${normalized[0]})`, `Batch update (${normalized[0]})`)
+          : mgrUnlockReason(`批量更新 (${normalized.length} 把密钥)`, `Batch update (${normalized.length} secrets)`);
       const updated = await updateSecrets(normalized, changes, signal, reason);
       if (updated.length > 0) {
         const parts: string[] = [];
@@ -467,22 +486,32 @@ export function createManagerHandlers(cliPath: string): ManagerHandlers {
       if (!raw || raw.includes("\0")) throw new Error("Invalid file path.");
       const resolved = resolve(raw);
       const isKnown = knownRevealablePaths.has(canonicalPathKey(resolved));
-      if (!isKnown) {
-        const root = resolve(dataDir());
-        const rel = relative(root, resolved);
-        const insideDataDir = rel !== "" && rel !== "." && !rel.startsWith("..") && !isAbsolute(rel);
-        if (!insideDataDir) {
-          throw new Error("Path is outside allowed Hushkey locations.");
-        }
+      const allowedRoots = [resolve(dataDir())];
+      const backupRoot = resolve(process.env.HUSHKEY_BACKUP_DIR ?? join(dataDir(), "backups"));
+      if (canonicalPathKey(backupRoot) !== canonicalPathKey(allowedRoots[0]!)) {
+        allowedRoots.push(backupRoot);
+      }
+      const isInsideRoot = (root: string, target: string) => {
+        const rel = relative(root, target);
+        return rel !== "" && rel !== "." && !rel.startsWith("..") && !isAbsolute(rel);
+      };
+      if (!isKnown && !allowedRoots.some((root) => isInsideRoot(root, resolved))) {
+        throw new Error("Path is outside allowed Hushkey locations.");
       }
       if (!existsSync(resolved)) {
         throw new Error("File no longer exists.");
       }
       if (!isKnown) {
-        const realRoot = realpathSync(resolve(dataDir()));
         const realTarget = realpathSync(resolved);
-        const realRel = relative(realRoot, realTarget);
-        if (realRel === "" || realRel === "." || realRel.startsWith("..") || isAbsolute(realRel)) {
+        const insideAnyRealRoot = allowedRoots.some((root) => {
+          if (!existsSync(root)) return false;
+          try {
+            return isInsideRoot(realpathSync(root), realTarget);
+          } catch {
+            return false;
+          }
+        });
+        if (!insideAnyRealRoot) {
           throw new Error("Path is outside allowed Hushkey locations.");
         }
         if (!statSync(realTarget).isFile()) {
@@ -507,7 +536,7 @@ export function createManagerHandlers(cliPath: string): ManagerHandlers {
         overwrite: input.overwrite,
         dryRun: true,
         signal,
-        reason: `Hushkey · 预览批量导入 (${batch.length} 条)`,
+        reason: mgrUnlockReason(`预览批量导入 (${batch.length} 条)`, `Preview batch import (${batch.length} items)`),
       });
       return { ...plan, invalid, total: batch.length };
     },
@@ -516,7 +545,7 @@ export function createManagerHandlers(cliPath: string): ManagerHandlers {
       const done = await setSecrets(batch, {
         overwrite: input.overwrite,
         signal,
-        reason: `Hushkey · 批量导入 (${batch.length} 条)`,
+        reason: mgrUnlockReason(`批量导入 (${batch.length} 条)`, `Batch import (${batch.length} items)`),
       });
       const names = [...done.added, ...done.replaced];
       if (names.length > 0) {
@@ -550,11 +579,12 @@ export function createManagerHandlers(cliPath: string): ManagerHandlers {
     unlock: async ({ passphrase }, signal) => {
       const mode = vaultLockMode();
       if (mode === "none") throw new Error("The vault is not locked.");
+      const unlockReason = mgrUnlockReason("关闭密钥库锁定", "Disable vault lock");
       try {
         if (mode === "passphrase" || mode === "hybrid") {
-          await disableLock(passphrase, "Hushkey · 关闭密钥库锁定", signal);
+          await disableLock(passphrase, unlockReason, signal);
         } else {
-          await disableLock(undefined, "Hushkey · 关闭密钥库锁定", signal);
+          await disableLock(undefined, unlockReason, signal);
         }
       } catch (error) {
         if (error instanceof WrongPassphraseError || (error instanceof Error && /passphrase|decrypt|tag|wrong/i.test(error.message))) {
@@ -565,6 +595,13 @@ export function createManagerHandlers(cliPath: string): ManagerHandlers {
       record({ event: "unlock", secrets: [], client: "hushkey", detail: `was ${mode}` });
       return { ok: true, previousMode: mode };
     },
+    listBackups: () => {
+      const backups = listBackupFiles();
+      for (const item of backups) {
+        knownRevealablePaths.add(canonicalPathKey(item.path));
+      }
+      return { backups };
+    },
     backup: async ({ mode, passphrase, pubKeyContent, signKeyContent }, signal) => {
       const all = await listSecrets();
       if (all.length === 0) throw new Error("Nothing to back up.");
@@ -572,17 +609,18 @@ export function createManagerHandlers(cliPath: string): ManagerHandlers {
       ensurePrivateDir(targetDir);
       const file = uniqueBackupFile(targetDir);
       prepareExportFile(file, false);
+      const exportReason = mgrUnlockReason("导出加密备份", "Export encrypted backup");
       if (mode === "pqc") {
         let pubRaw = pubKeyContent;
         if (!pubRaw) {
-          const defaultPub = process.env.HUSHKEY_BACKUP_PUBKEY ?? join(dataDir(), "backup.pub.json");
-          if (!existsSync(defaultPub)) throw new Error("Provide a PQC public key file (.pub.json) for ML-KEM-1024 backup.");
+          const defaultPub = findDefaultPqcPublicKey();
+          if (!defaultPub) throw new Error("Provide a PQC public key file (.pub.json) for ML-KEM-1024 backup.");
           pubRaw = readFileSync(defaultPub, "utf8");
         }
         const recipient = parseKeyBundleText<PqcPublicBundle>(pubRaw, "hushkey-pqc-public", "PQC public key");
         const verifiedFp = verifyPublicBundle(recipient);
         const signer = signKeyContent ? parseKeyBundleText<PqcPrivateBundle>(signKeyContent, "hushkey-pqc-private", "PQC private key") : undefined;
-        const out = await exportVaultPqc(recipient, signer, "Hushkey · 导出加密备份", signal);
+        const out = await exportVaultPqc(recipient, signer, exportReason, signal);
         writeFilePrivate(file, out.file);
         knownRevealablePaths.add(canonicalPathKey(file));
         record({
@@ -594,7 +632,7 @@ export function createManagerHandlers(cliPath: string): ManagerHandlers {
         return { file, count: out.count, mode: "ml-kem-1024", recipientFingerprint: verifiedFp };
       }
       if (!passphrase || passphrase.length < 8) throw new PageError("Passphrase must be at least 8 characters.");
-      const out = await exportVault(passphrase, "Hushkey · 导出加密备份", signal);
+      const out = await exportVault(passphrase, exportReason, signal);
       writeFilePrivate(file, out.file);
       knownRevealablePaths.add(canonicalPathKey(file));
       record({ event: "export", secrets: all.map((m) => m.name), client: "hushkey", detail: `passphrase, ${file}` });
@@ -628,6 +666,7 @@ export function createManagerHandlers(cliPath: string): ManagerHandlers {
     inspectBackup: (content) => inspectBackup(content),
     importBackup: async ({ content, passphrase, privateKeyContent, verifyPubKeyContent, overwrite }, signal) => {
       const info = inspectBackup(content);
+      const importReason = mgrUnlockReason("导入加密备份", "Import encrypted backup");
       if (info.mode === "ml-kem-1024") {
         if (!privateKeyContent) throw new PageError("Provide the matching PQC private key file (.key.json).");
         const privateBundle = parseKeyBundleText<PqcPrivateBundle>(privateKeyContent, "hushkey-pqc-private", "PQC private key");
@@ -638,7 +677,7 @@ export function createManagerHandlers(cliPath: string): ManagerHandlers {
           overwrite,
           ...(verifySigner ? { verifySigner } : {}),
           signal,
-          reason: "Hushkey · 导入加密备份",
+          reason: importReason,
         });
         if (result.added.length + result.replaced.length > 0) {
           record({ event: "import", secrets: [...result.added, ...result.replaced], client: "hushkey" });
@@ -647,7 +686,7 @@ export function createManagerHandlers(cliPath: string): ManagerHandlers {
       }
       if (!passphrase) throw new PageError("Enter the backup passphrase.");
       try {
-        const result = await importVault(content, passphrase, { overwrite, signal, reason: "Hushkey · 导入加密备份" });
+        const result = await importVault(content, passphrase, { overwrite, signal, reason: importReason });
         if (result.added.length + result.replaced.length > 0) {
           record({ event: "import", secrets: [...result.added, ...result.replaced], client: "hushkey" });
         }
@@ -658,7 +697,7 @@ export function createManagerHandlers(cliPath: string): ManagerHandlers {
       }
     },
     migrate: async (signal) => {
-      const result = await migrateVault("Hushkey · 升级密钥库格式", signal);
+      const result = await migrateVault(mgrUnlockReason("升级密钥库格式", "Migrate vault format"), signal);
       if (result.upgraded + result.fingerprinted > 0) {
         record({
           event: "migrate",

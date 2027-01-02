@@ -16,7 +16,7 @@ import { HARDEN_FLAG, resolveClientName } from "./clients.js";
 import { pinAssets } from "./dialog.js";
 import { createHushkeyMcpServer } from "./mcp.js";
 import { waitForActiveRuns } from "./runner.js";
-import { relock } from "./vault.js";
+import { isUnlockedCached, relock } from "./vault.js";
 import { VERSION } from "./version.js";
 
 export const DEFAULT_HTTP_HOST = "127.0.0.1";
@@ -180,25 +180,38 @@ function isWildcardBindHost(host: string): boolean {
   return lower === "0.0.0.0" || lower === "::" || lower === "[::]";
 }
 
-function jsonRpcRequestKey(body: unknown): string | undefined {
-  if (!body || typeof body !== "object" || Array.isArray(body)) return undefined;
-  const id = (body as Record<string, unknown>).id;
-  if (typeof id === "string" || typeof id === "number") return `${typeof id}:${String(id)}`;
-  return undefined;
-}
-
-function extractCancelRequestKey(body: unknown): { isCancel: boolean; key?: string | undefined } {
-  if (!body || typeof body !== "object" || Array.isArray(body)) return { isCancel: false };
-  const rec = body as Record<string, unknown>;
-  if (rec.method !== "notifications/cancelled" || rec.id !== undefined) return { isCancel: false };
-  const params = rec.params;
-  if (params && typeof params === "object" && !Array.isArray(params)) {
-    const reqId = (params as Record<string, unknown>).requestId;
-    if (typeof reqId === "string" || typeof reqId === "number") {
-      return { isCancel: true, key: `${typeof reqId}:${String(reqId)}` };
+function jsonRpcRequestKeys(body: unknown): string[] {
+  const items = Array.isArray(body) ? body : [body];
+  const keys: string[] = [];
+  for (const item of items) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+    const id = (item as Record<string, unknown>).id;
+    if (typeof id === "string" || typeof id === "number") {
+      keys.push(`${typeof id}:${String(id)}`);
     }
   }
-  return { isCancel: true };
+  return keys;
+}
+
+function extractCancelRequestKeys(body: unknown): { isCancelOnly: boolean; keys: string[] } {
+  const items = Array.isArray(body) ? body : [body];
+  if (items.length === 0) return { isCancelOnly: false, keys: [] };
+  const keys: string[] = [];
+  let cancelCount = 0;
+  for (const item of items) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+    const rec = item as Record<string, unknown>;
+    if (rec.method !== "notifications/cancelled" || rec.id !== undefined) continue;
+    cancelCount++;
+    const params = rec.params;
+    if (params && typeof params === "object" && !Array.isArray(params)) {
+      const reqId = (params as Record<string, unknown>).requestId;
+      if (typeof reqId === "string" || typeof reqId === "number") {
+        keys.push(`${typeof reqId}:${String(reqId)}`);
+      }
+    }
+  }
+  return { isCancelOnly: cancelCount > 0 && cancelCount === items.length, keys };
 }
 
 /** Constant-time token comparison to avoid timing side channels. */
@@ -372,6 +385,7 @@ export async function createHushkeyHttpServer(options?: HushkeyHttpServerOptions
             transport: "streamable-http",
             hardened: process.execArgv.includes(HARDEN_FLAG),
             activeRequests: activeMcpRequests.size,
+            unlockedCached: isUnlockedCached(),
           });
           return;
         }
@@ -444,11 +458,11 @@ export async function createHushkeyHttpServer(options?: HushkeyHttpServerOptions
         const sessionId = typeof rawSessionId === "string" ? rawSessionId.trim() : "";
         const cancelScopeKey = sessionId ? `session:${sessionId}` : headerVal ? `client:${headerVal}` : "";
 
-        // Forward stateless MCP cancellation notifications to the matching in-flight request.
-        const cancelInfo = extractCancelRequestKey(parsedBody);
-        if (cancelInfo.isCancel) {
-          if (cancelInfo.key) {
-            const entries = inFlightByRequestId.get(cancelInfo.key);
+        // Forward stateless MCP cancellation notifications (single or batched) to matching in-flight requests.
+        const cancelInfo = extractCancelRequestKeys(parsedBody);
+        if (cancelInfo.keys.length > 0) {
+          for (const key of cancelInfo.keys) {
+            const entries = inFlightByRequestId.get(key);
             if (entries && entries.size > 0) {
               for (const entry of entries) {
                 if (entry.cancelScopeKey === cancelScopeKey) {
@@ -457,6 +471,8 @@ export async function createHushkeyHttpServer(options?: HushkeyHttpServerOptions
               }
             }
           }
+        }
+        if (cancelInfo.isCancelOnly) {
           res.writeHead(202);
           res.end();
           return;
@@ -470,15 +486,17 @@ export async function createHushkeyHttpServer(options?: HushkeyHttpServerOptions
         const requestController = new AbortController();
         activeAbortControllers.add(requestController);
 
-        const requestKey = jsonRpcRequestKey(parsedBody);
-        const inFlightEntry = requestKey ? { controller: requestController, cancelScopeKey } : undefined;
-        if (requestKey && inFlightEntry) {
-          let set = inFlightByRequestId.get(requestKey);
-          if (!set) {
-            set = new Set();
-            inFlightByRequestId.set(requestKey, set);
+        const requestKeys = jsonRpcRequestKeys(parsedBody);
+        const inFlightEntry = requestKeys.length > 0 ? { controller: requestController, cancelScopeKey } : undefined;
+        if (inFlightEntry) {
+          for (const requestKey of requestKeys) {
+            let set = inFlightByRequestId.get(requestKey);
+            if (!set) {
+              set = new Set();
+              inFlightByRequestId.set(requestKey, set);
+            }
+            set.add(inFlightEntry);
           }
-          set.add(inFlightEntry);
         }
 
         // Stateless: fresh MCP server and transport per request. Never falls back to parentProcessName() or process.cwd().
@@ -531,11 +549,13 @@ export async function createHushkeyHttpServer(options?: HushkeyHttpServerOptions
             await transport.handleRequest(req, res, parsedBody);
           } finally {
             activeAbortControllers.delete(requestController);
-            if (requestKey && inFlightEntry) {
-              const set = inFlightByRequestId.get(requestKey);
-              if (set) {
-                set.delete(inFlightEntry);
-                if (set.size === 0) inFlightByRequestId.delete(requestKey);
+            if (inFlightEntry) {
+              for (const requestKey of requestKeys) {
+                const set = inFlightByRequestId.get(requestKey);
+                if (set) {
+                  set.delete(inFlightEntry);
+                  if (set.size === 0) inFlightByRequestId.delete(requestKey);
+                }
               }
             }
             await closePair();

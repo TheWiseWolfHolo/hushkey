@@ -13,6 +13,7 @@
     max-height: 280px; padding: 10px 12px; border-radius: 8px;
     background: var(--well);
     border: 1px solid var(--line-strong);
+    box-shadow: var(--rim-top), var(--well-shadow);
   }
   /* More secrets below the visible rows: the list fades out instead of ending on a clean edge. */
   .uses-wrap.has-more::after {
@@ -34,10 +35,11 @@
     background: linear-gradient(to bottom, transparent, var(--well));
   }
   .env-box {
-    padding: 8px 12px; border-radius: 8px;
+    padding: 9px 13px; border-radius: 8px;
     background: var(--well);
     border: 1px solid var(--line-strong);
-    font: 12px/1.5 var(--mono); color: var(--ink-2);
+    box-shadow: var(--rim-top), var(--well-shadow);
+    font: 12px/1.55 var(--mono); color: var(--ink-2);
     max-height: 88px; overflow: auto; user-select: text;
     scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent;
   }
@@ -60,10 +62,11 @@
   .stdin-label { display: block; margin: 8px 0 4px; padding-top: 8px; border-top: 1px dashed var(--line-strong); font: 500 11px var(--sans); color: var(--ink-2); white-space: normal; }
   .env-box mark { background: var(--danger-soft); color: var(--danger); border-radius: 4px; padding: 0 3px; font-size: .85em; }
   pre {
-    margin: 0; padding: 12px 40px 12px 14px;
+    margin: 0; padding: 14px 44px 14px 16px;
     background: var(--well);
     border: 1px solid var(--line-strong); border-radius: 8px;
-    font: 13px/1.55 var(--mono); color: var(--ink);
+    box-shadow: var(--rim-top), var(--well-shadow);
+    font: 13px/1.6 var(--mono); color: var(--ink);
     white-space: pre-wrap; overflow-wrap: anywhere;
     /* The script sets the height limit in pixels; one relative to the window would move as the window is sized. */
     max-height: 320px; overflow: auto; user-select: text;
@@ -71,13 +74,27 @@
     /* Show characters in the order they run, so right-to-left text cannot rearrange what the user reads. */
     direction: ltr; unicode-bidi: bidi-override;
   }
+  pre::-webkit-scrollbar,
+  .env-box::-webkit-scrollbar,
+  .uses::-webkit-scrollbar { width: 6px; height: 6px; }
+  pre::-webkit-scrollbar-track,
+  .env-box::-webkit-scrollbar-track,
+  .uses::-webkit-scrollbar-track { background: transparent; }
+  pre::-webkit-scrollbar-thumb,
+  .env-box::-webkit-scrollbar-thumb,
+  .uses::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 999px; }
+  pre::-webkit-scrollbar-thumb:hover,
+  .env-box::-webkit-scrollbar-thumb:hover,
+  .uses::-webkit-scrollbar-thumb:hover { background: var(--ink-3); }
   pre:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
   .cmd { position: relative; }
   .copy-cmd {
-    position: absolute; top: 6px; right: 6px; z-index: 2;
+    position: absolute; top: 8px; right: 8px; z-index: 2;
     width: 28px; height: 28px; border-radius: 6px;
     background: var(--elevated);
-    border: 1px solid var(--line-strong); color: var(--ink-3); opacity: 0.86;
+    border: 1px solid var(--line-strong);
+    box-shadow: var(--rim-top), var(--plate-shadow);
+    color: var(--ink-3); opacity: 0.88;
     transition: opacity 140ms var(--ease-micro), color 140ms var(--ease-micro), background-color 140ms var(--ease-micro), border-color 140ms var(--ease-micro);
   }
   .cmd:hover .copy-cmd, .copy-cmd:focus-visible, .copy-cmd.copied { opacity: 1; }
@@ -90,26 +107,26 @@
   .cmd .more {
     position: absolute; left: 1px; right: 13px; bottom: 1px; height: 52px; padding: 0 0 8px; border: 0; cursor: pointer;
     border-radius: 0 0 0 7px; background: linear-gradient(to bottom, transparent, var(--well) 64%);
-    color: var(--brass); font: 500 12.5px/1 var(--sans);
+    color: var(--bronze-text); font: 500 12.5px/1 var(--sans);
     display: flex; align-items: flex-end; justify-content: center; gap: 6px;
     transition: color 140ms var(--ease-micro);
   }
   .cmd .more:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
-  /* Razor-sharp Leica Vermilion inline code mark where an injected variable is read. */
+  /* Brushed Champagne Bronze inline mark where an injected variable is read; carmine is reserved for real hazards. */
   pre .ref {
-    color: var(--signal-text);
+    color: var(--bronze-text);
     font-weight: 600;
-    background: var(--signal-soft);
-    box-shadow: inset 0 0 0 1px var(--signal-border);
+    background: var(--bronze-soft);
+    box-shadow: inset 0 0 0 1px var(--bronze-border);
     border-radius: 4px;
-    padding: 1px 4px;
+    padding: 1px 5px;
     margin: 0;
   }
   pre mark { background: var(--danger-soft); color: var(--danger); border-radius: 4px; padding: 0 3px; font-size: .85em; }
-  /* 450ms precision bottom-edge arming safety-latch bar. */
+  /* 450ms precision bottom-edge arming safety-latch bar (Champagne Bronze on normal, ivory-white on danger). */
   #approve {
     min-width: 96px;
-    --arm-bar: var(--signal);
+    --arm-bar: var(--bronze);
     transition:
       opacity 180ms var(--ease-settle),
       background-color 140ms var(--ease-micro),
@@ -142,7 +159,7 @@
   #approve[data-armed="true"]::after {
     transform: scaleX(1);
     opacity: 0;
-    transition: opacity 200ms var(--ease-iris);
+    transition: opacity 180ms var(--ease-iris);
   }
   @keyframes armSweep {
     from { transform: scaleX(0); }
@@ -152,8 +169,8 @@
   .warn:empty { display: none; }
   .scope-warn {
     margin: 10px 0 0; padding: 8px 11px; border-radius: 8px;
-    background: var(--brass-soft); border: 1px solid var(--brass-border);
-    color: var(--brass); font-size: 12.5px; line-height: 1.45;
+    background: var(--warn-soft); border: 1px solid var(--warn-border);
+    color: var(--warn); font-size: 12.5px; line-height: 1.45;
   }
   .where { margin-top: 8px; font-size: 12px; color: var(--ink-3); display: flex; gap: 8px; min-width: 0; }
   .where .mono { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
@@ -205,7 +222,7 @@
   <p class="warn scope-warn" id="scope-warn" hidden></p>
   <p class="error" id="submit-error" role="alert"></p>
   <div class="hello-note" id="hello-note" hidden>
-    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/><path d="M9 12a3 3 0 0 1 6 0v2"/><path d="M12 12v4"/></svg>
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><path d="M9 9h.01"/><path d="M15 9h.01"/></svg>
     <span id="hello-note-text"></span>
   </div>
   <footer>
@@ -594,6 +611,7 @@ const req = /*__HUSHKEY_REQUEST__*/null;
     sending = true;
     $("approve").disabled = true;
     $("submit-error").textContent = "";
+    if (needsUnlock) hk.allowForeground();
     try {
       await hk.call("approve", revealing || deleting ? {} : { always: scope.value === "always", remember: scope.value });
       if (req.needsUnlock) {

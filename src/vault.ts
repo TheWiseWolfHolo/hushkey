@@ -1,5 +1,5 @@
 import { createCipheriv, createDecipheriv, createHash, createHmac, hkdfSync, randomBytes, scryptSync } from "node:crypto";
-import { closeSync, existsSync, lstatSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, writeSync } from "node:fs";
+import { closeSync, existsSync, lstatSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
 import { homedir, tmpdir, userInfo } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { Entry } from "@napi-rs/keyring";
@@ -11,6 +11,7 @@ import {
   forgetHelloKey,
   helloAvailable,
   helloVersion,
+  resolveHelloLang,
   signWithHello,
   unwrapWithHello,
   wrapWithHello,
@@ -179,10 +180,25 @@ function defaultDataDir(): string {
 const vaultPath = () => join(dataDir(), "vault.json");
 const lockPath = () => join(dataDir(), "vault.lock");
 const prevPath = () => join(dataDir(), "vault.json.prev");
+const relockEpochPath = () => join(dataDir(), "relock.epoch");
+const runtimeStatePath = () => join(dataDir(), "runtime-state.json");
+
+export interface RuntimeState {
+  lockMode: LockMode;
+  unlockedUntilMs: number | null;
+  activeGrants: number;
+  updatedAt: string;
+}
 
 export function normalizeScopeCwd(cwd: string): string {
   const full = resolve(cwd || ".");
-  return process.platform === "win32" ? full.toLowerCase() : full;
+  let resolved = full;
+  try {
+    resolved = realpathSync.native(full);
+  } catch {
+    resolved = full;
+  }
+  return process.platform === "win32" ? resolved.toLowerCase() : resolved;
 }
 
 /** Accepts `cf-token`, `cf token`, `CF_TOKEN`; returns the env-var-safe form or throws. */
@@ -221,7 +237,17 @@ interface UnlockSession {
  * when `HUSHKEY_HELLO_MINUTES` is explicitly set, that value is honored as a fixed hard cap.
  */
 let unlocked:
-  | { key: Buffer; createdAt: number; lastUsedAt: number; expiresAt: number; hardCapAt: number; home: string }
+  | {
+      key: Buffer;
+      unlockedAtMs: number;
+      createdAt: number;
+      lastUsedAt: number;
+      expiresAt: number;
+      hardCapAt: number;
+      home: string;
+      checkedEpochMtimeMs?: number | undefined;
+      checkedEpochSize?: number | undefined;
+    }
   | undefined;
 let activeUnlock: UnlockSession | undefined;
 let passphraseProvider: PassphraseProvider | undefined;
@@ -248,32 +274,224 @@ function helloWindowConfig(): { idleMs: number; hardCapMs: number } {
 
 let expiryTimer: ReturnType<typeof setTimeout> | undefined;
 
+function clearLocalKey(): void {
+  if (expiryTimer) {
+    clearTimeout(expiryTimer);
+    expiryTimer = undefined;
+  }
+  if (unlocked) {
+    zeroize(unlocked.key);
+    unlocked = undefined;
+  }
+}
+
+function readRelockEpochSignal(dir = dataDir()): { mtimeMs: number; contentMs: number; size: number } | undefined {
+  const path = join(dir, "relock.epoch");
+  let st: ReturnType<typeof statSync>;
+  try {
+    st = statSync(path);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException | undefined)?.code === "ENOENT") return undefined;
+    return undefined;
+  }
+  let contentMs = 0;
+  try {
+    const parsed = Number(readFileSync(path, "utf8").trim());
+    if (Number.isFinite(parsed) && parsed > 0) contentMs = parsed;
+  } catch {
+    // mtimeMs still provides a reliable relock signal.
+  }
+  return { mtimeMs: st.mtimeMs, contentMs, size: st.size };
+}
+
+function writeAtomicNonSensitive(targetPath: string, content: string): void {
+  try {
+    if (existsSync(targetPath) && lstatSync(targetPath).isSymbolicLink()) return;
+  } catch {
+    // Continue if target disappeared.
+  }
+  const tmp = join(dirname(targetPath), `.hk-rt-${process.pid}-${randomBytes(4).toString("hex")}.tmp`);
+  try {
+    writeFileSync(tmp, content, { encoding: "utf8", mode: 0o600 });
+    retryTransient(() => renameSync(tmp, targetPath));
+  } finally {
+    rmSync(tmp, { force: true });
+  }
+}
+
+function countActiveVaultGrants(vault: VaultFile, now = Date.now()): number {
+  let count = 0;
+  for (const entry of Object.values(vault.entries)) {
+    if (entry.expiresAt && Date.parse(entry.expiresAt) <= now) continue;
+    const rawGrants = Array.isArray(entry.allows) ? entry.allows : entry.allow ? [entry.allow] : [];
+    for (const g of rawGrants) {
+      if (g && typeof g === "object" && !Array.isArray(g)) {
+        const rec = g as unknown as Record<string, unknown>;
+        if (typeof rec.until === "string" && typeof rec.client === "string" && typeof rec.cwd === "string" && Date.parse(rec.until) > now) {
+          count++;
+        }
+      }
+    }
+  }
+  return count;
+}
+
+/** Reads the non-sensitive runtime state snapshot (`runtime-state.json`) if present and valid. */
+export function readRuntimeState(): RuntimeState | undefined {
+  try {
+    const raw = JSON.parse(readFileSync(runtimeStatePath(), "utf8")) as Record<string, unknown>;
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+    const mode = raw.lockMode;
+    if (mode !== "none" && mode !== "hello-v1" && mode !== "hello-v2" && mode !== "passphrase" && mode !== "hybrid") {
+      return undefined;
+    }
+    const rawUntil =
+      raw.unlockedUntilMs === null
+        ? null
+        : typeof raw.unlockedUntilMs === "number" && Number.isFinite(raw.unlockedUntilMs)
+          ? Math.floor(raw.unlockedUntilMs)
+          : undefined;
+    if (rawUntil === undefined) return undefined;
+    if (typeof raw.activeGrants !== "number" || !Number.isFinite(raw.activeGrants) || raw.activeGrants < 0) {
+      return undefined;
+    }
+    if (typeof raw.updatedAt !== "string" || Number.isNaN(Date.parse(raw.updatedAt))) {
+      return undefined;
+    }
+    const now = Date.now();
+    const updatedAtMs = Date.parse(raw.updatedAt);
+    const epoch = readRelockEpochSignal();
+    const relockedSince =
+      rawUntil !== null &&
+      epoch !== undefined &&
+      (epoch.mtimeMs > updatedAtMs + 1 || epoch.contentMs > updatedAtMs);
+    const unlockedUntilMs = rawUntil !== null && rawUntil > now && !relockedSince ? rawUntil : null;
+    return {
+      lockMode: mode,
+      unlockedUntilMs,
+      activeGrants: Math.floor(raw.activeGrants),
+      updatedAt: raw.updatedAt,
+    };
+  } catch {
+    return undefined;
+  }
+}
+
+function syncRuntimeState(options: {
+  vault?: VaultFile | undefined;
+  lockModeOverride?: LockMode | undefined;
+  forceRelocked?: boolean | undefined;
+  unlockedUntilOverride?: number | null | undefined;
+} = {}): void {
+  try {
+    const dir = ensureDataDir();
+    const now = Date.now();
+    let lockMode = options.lockModeOverride;
+    if (!lockMode) {
+      try {
+        lockMode = vaultLockMode();
+      } catch {
+        lockMode = "none";
+      }
+    }
+    let unlockedUntilMs: number | null = null;
+    if (lockMode !== "none" && !options.forceRelocked) {
+      if (options.unlockedUntilOverride !== undefined) {
+        unlockedUntilMs = options.unlockedUntilOverride;
+      } else if (unlocked && unlocked.home === dir) {
+        const { idleMs, hardCapMs } = helloWindowConfig();
+        const effectiveHardCapAt = Math.min(unlocked.hardCapAt, unlocked.createdAt + hardCapMs);
+        const effectiveExpiresAt = Math.min(unlocked.expiresAt, effectiveHardCapAt, unlocked.lastUsedAt + idleMs);
+        unlockedUntilMs = effectiveExpiresAt > now ? Math.floor(effectiveExpiresAt) : null;
+      } else {
+        const prev = readRuntimeState();
+        if (prev && prev.lockMode === lockMode && prev.unlockedUntilMs !== null && prev.unlockedUntilMs > now) {
+          unlockedUntilMs = prev.unlockedUntilMs;
+        }
+      }
+    }
+    let activeGrants = 0;
+    try {
+      const v = options.vault ?? readVault();
+      activeGrants = countActiveVaultGrants(v, now);
+    } catch {
+      activeGrants = 0;
+    }
+    const effectiveUpdatedMs =
+      unlocked && unlocked.home === dir ? Math.max(now, Math.ceil(unlocked.unlockedAtMs)) : now;
+    const payload: RuntimeState = {
+      lockMode,
+      unlockedUntilMs,
+      activeGrants,
+      updatedAt: new Date(effectiveUpdatedMs).toISOString(),
+    };
+    writeAtomicNonSensitive(join(dir, "runtime-state.json"), `${JSON.stringify(payload, null, 2)}\n`);
+  } catch {
+    // Best-effort non-sensitive state sync; never break vault operations.
+  }
+}
+
 function scheduleExpiryTimer(key: Buffer, delayMs: number): void {
   if (expiryTimer) clearTimeout(expiryTimer);
   expiryTimer = setTimeout(() => {
-    if (unlocked?.key === key) relock();
+    if (unlocked?.key === key) {
+      clearLocalKey();
+      syncRuntimeState({ unlockedUntilOverride: null });
+    }
   }, Math.min(MAX_TIMEOUT_MS, Math.max(50, Math.floor(delayMs) + 50)));
   expiryTimer.unref();
 }
 
 function cachedKey(touch = false): Buffer | undefined {
   if (!unlocked) return undefined;
-  if (unlocked.home !== dataDir()) return undefined;
+  const dir = dataDir();
+  if (unlocked.home !== dir) return undefined;
+  try {
+    const st = statSync(join(dir, "relock.epoch"));
+    if (st.mtimeMs > unlocked.unlockedAtMs) {
+      clearLocalKey();
+      return undefined;
+    }
+    if (st.mtimeMs !== unlocked.checkedEpochMtimeMs || st.size !== unlocked.checkedEpochSize) {
+      let contentMs = 0;
+      try {
+        const parsed = Number(readFileSync(join(dir, "relock.epoch"), "utf8").trim());
+        if (Number.isFinite(parsed)) contentMs = parsed;
+      } catch {
+        // Ignore transient read failure when mtime check already passed.
+      }
+      if (contentMs > unlocked.unlockedAtMs) {
+        clearLocalKey();
+        return undefined;
+      }
+      unlocked.checkedEpochMtimeMs = st.mtimeMs;
+      unlocked.checkedEpochSize = st.size;
+    }
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException | undefined)?.code !== "ENOENT") {
+      // Non-ENOENT stat error on relock.epoch fails closed if transient check cannot verify.
+    }
+  }
   const now = Date.now();
   const { idleMs, hardCapMs } = helloWindowConfig();
   const effectiveHardCapAt = Math.min(unlocked.hardCapAt, unlocked.createdAt + hardCapMs);
   const effectiveExpiresAt = Math.min(unlocked.expiresAt, effectiveHardCapAt, unlocked.lastUsedAt + idleMs);
   if (now > effectiveExpiresAt || now > effectiveHardCapAt) {
     // Past its window the key must not linger in this process's memory until the next unlock.
-    relock();
+    clearLocalKey();
+    syncRuntimeState({ unlockedUntilOverride: null });
     return undefined;
   }
   if (touch) {
     const nextExpiresAt = Math.min(effectiveHardCapAt, now + idleMs);
     unlocked.lastUsedAt = now;
     if (nextExpiresAt > unlocked.expiresAt) {
+      const prevExpiresAt = unlocked.expiresAt;
       unlocked.expiresAt = nextExpiresAt;
       scheduleExpiryTimer(unlocked.key, nextExpiresAt - now);
+      if (nextExpiresAt - prevExpiresAt >= 1000) {
+        syncRuntimeState({ unlockedUntilOverride: Math.floor(nextExpiresAt) });
+      }
     }
   }
   return unlocked.key;
@@ -281,23 +499,32 @@ function cachedKey(touch = false): Buffer | undefined {
 
 /** Keeps the unlocked master key for the configured window, then overwrites it even if nothing asks for it again. */
 function cacheKey(key: Buffer, home: string): void {
-  relock();
+  clearLocalKey();
   const now = Date.now();
+  const priorEpoch = readRelockEpochSignal(home);
+  const unlockedAtMs = priorEpoch ? Math.max(now, priorEpoch.mtimeMs, priorEpoch.contentMs) : now;
   const { idleMs, hardCapMs } = helloWindowConfig();
+  const expiresAt = now + idleMs;
+  const hardCapAt = now + hardCapMs;
   unlocked = {
     key,
+    unlockedAtMs,
     createdAt: now,
     lastUsedAt: now,
-    expiresAt: now + idleMs,
-    hardCapAt: now + hardCapMs,
+    expiresAt,
+    hardCapAt,
     home,
+    ...(priorEpoch ? { checkedEpochMtimeMs: priorEpoch.mtimeMs, checkedEpochSize: priorEpoch.size } : {}),
   };
   scheduleExpiryTimer(key, idleMs);
+  if (home === dataDir()) {
+    syncRuntimeState({ unlockedUntilOverride: Math.floor(Math.min(expiresAt, hardCapAt)) });
+  }
 }
 
 /** Whether this process currently holds an unlocked master key. For `hushkey doctor` and tests. */
 export function hasCachedKey(): boolean {
-  return unlocked !== undefined;
+  return cachedKey(false) !== undefined;
 }
 
 /** Whether this process currently holds an unexpired cached master key for the active vault. */
@@ -343,16 +570,29 @@ export function helloLocked(): boolean {
   return mode === "hello-v1" || mode === "hello-v2" || mode === "hybrid";
 }
 
-/** Drops and zeroizes the cached key this process is holding, so the next use requires unlocking again. */
+/**
+ * Wipes the in-memory unlocked master key in this process AND broadcasts a cross-process
+ * relock epoch (`relock.epoch`) + updated `runtime-state.json` so every sibling process
+ * (MCP stdio servers, HTTP server, Control Center, CLI) invalidates its cached key immediately.
+ */
+export function relockAllProcesses(): void {
+  clearLocalKey();
+  try {
+    const dir = ensureDataDir();
+    const now = Date.now();
+    const prior = readRelockEpochSignal(dir);
+    const priorMax = prior ? Math.max(prior.mtimeMs, prior.contentMs) : 0;
+    const epochMs = Math.max(now + 1, Math.floor(priorMax) + 1);
+    writeAtomicNonSensitive(join(dir, "relock.epoch"), `${epochMs}\n`);
+  } catch {
+    // Best-effort cross-process epoch signal; local memory is already zeroized.
+  }
+  syncRuntimeState({ forceRelocked: true, unlockedUntilOverride: null });
+}
+
+/** Drops and zeroizes the cached key across this and any sibling processes sharing `dataDir()`. */
 export function relock(): void {
-  if (expiryTimer) {
-    clearTimeout(expiryTimer);
-    expiryTimer = undefined;
-  }
-  if (unlocked) {
-    zeroize(unlocked.key);
-    unlocked = undefined;
-  }
+  relockAllProcesses();
 }
 
 function raceAbort<T>(promise: Promise<T>, signal: AbortSignal | undefined, message: string): Promise<T> {
@@ -476,12 +716,12 @@ async function unlock(signal?: AbortSignal, reason?: string): Promise<void> {
   const stored = keyringEntry().getPassword();
   const mode = lockModeOf(stored);
   if (mode === "none" || !stored) {
-    relock();
+    clearLocalKey();
     return;
   }
   if (cachedKey()) return;
   if (!activeUnlock) {
-    relock();
+    clearLocalKey();
     const controller = new AbortController();
     const session: UnlockSession = {
       home,
@@ -629,10 +869,20 @@ function parseVaultContent(raw: string, path: string): VaultFile {
 }
 
 function readVault(): VaultFile {
-  if (!existsSync(vaultPath())) return { version: 2, crypto: { ...VAULT_V2_CRYPTO }, entries: {} };
   let raw: string;
   try {
-    raw = readFileSync(vaultPath(), "utf8");
+    raw = retryTransient(() => readFileSync(vaultPath(), "utf8"));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException | undefined)?.code === "ENOENT") {
+      return { version: 2, crypto: { ...VAULT_V2_CRYPTO }, entries: {} };
+    }
+    if (isTransientFsError(error)) throw error;
+    const hint = existsSync(prevPath())
+      ? ` The copy from before the last write is at ${prevPath()}; \`hushkey recover\` puts it back.`
+      : " Restore the secrets from a backup with `hushkey import`.";
+    throw new Error(`The vault file at ${vaultPath()} is damaged (${error instanceof Error ? error.message : String(error)}).${hint}`);
+  }
+  try {
     JSON.parse(raw);
   } catch (error) {
     const hint = existsSync(prevPath())
@@ -677,6 +927,7 @@ function writeVault(vault: VaultFile, options: { keepPrev?: boolean } = {}): voi
     pendingExpiry.delete(vault);
     record({ event: "expire", secrets: expired });
   }
+  syncRuntimeState({ vault });
 }
 
 /** Names dropped for being past their expiry, logged once the vault without them is on disk. */
@@ -699,6 +950,7 @@ export async function recoverVault(): Promise<{ restored: number; keptAs: string
       retryTransient(() => renameSync(vaultPath(), keptAs!));
     }
     writeFilePrivate(vaultPath(), raw);
+    syncRuntimeState({ vault: prev });
     return { restored: Object.keys(prev.entries).length, keptAs };
   });
 }
@@ -713,9 +965,14 @@ export function pidAlive(pid: number): boolean {
   }
 }
 
+const LOCK_WAIT_TIMEOUT_MS = 12_500;
+const LOCK_LIVE_PID_STALE_MS = 60_000;
+const LOCK_UNWRITTEN_OWNER_STALE_MS = 500;
+
 async function withLock<T>(fn: () => T): Promise<T> {
   ensureDataDir();
   const owner = `${process.pid}:${randomBytes(8).toString("hex")}`;
+  const deadline = Date.now() + LOCK_WAIT_TIMEOUT_MS;
   for (let attempt = 0; ; attempt++) {
     try {
       const fd = openSync(lockPath(), "wx");
@@ -733,12 +990,17 @@ async function withLock<T>(fn: () => T): Promise<T> {
         try {
           const age = Date.now() - statSync(lockPath()).mtimeMs;
           const current = readFileSync(lockPath(), "utf8");
-          const holderPid = Number(current.split(":")[0]);
-          if ((age > 300 && holderPid > 0 && !pidAlive(holderPid)) || age > 30_000) {
+          const colonIdx = current.indexOf(":");
+          const holderPid = colonIdx > 0 ? Number(current.slice(0, colonIdx)) : 0;
+          const deadHolder = holderPid > 0 && !pidAlive(holderPid);
+          const unwrittenCrash = !(holderPid > 0) && age > LOCK_UNWRITTEN_OWNER_STALE_MS;
+          const liveStalled = holderPid > 0 && age > LOCK_LIVE_PID_STALE_MS;
+          if (deadHolder || unwrittenCrash || liveStalled) {
             const stale = `${lockPath()}.stale.${randomBytes(6).toString("hex")}`;
             try {
               renameSync(lockPath(), stale);
               removeFile(stale);
+              if (deadHolder) continue;
             } catch {
               // Another process already took over or removed the stale lock; retry cleanly.
             }
@@ -747,12 +1009,12 @@ async function withLock<T>(fn: () => T): Promise<T> {
           // Lock vanished or was still being written; retry cleanly.
         }
       }
-      if (attempt > 240) {
+      if (attempt >= 20 && Date.now() >= deadline) {
         // A directory that really is not writable keeps answering EPERM; report that, not a timeout.
         if (transient) throw error;
         throw new Error("Timed out waiting for the vault lock.");
       }
-      await new Promise((resolve) => setTimeout(resolve, 25));
+      await new Promise((resolve) => setTimeout(resolve, 20));
     }
   }
   try {
@@ -784,7 +1046,7 @@ async function withKey<T>(fn: () => T, signal?: AbortSignal, reason?: string): P
  * Puts the master key behind Windows Hello v2 (HKDF-SHA-512): from here on, decrypting takes a
  * fingerprint, face or PIN, and what is left in the credential store is useless without one.
  */
-export async function enableHelloLock(signal?: AbortSignal): Promise<void> {
+export async function enableHelloLock(signal?: AbortSignal, reason?: string): Promise<void> {
   if (vaultLocked()) throw new Error(`The vault is already locked (${vaultLockMode()}). Run \`hushkey unlock\` first.`);
   if (!(await helloAvailable(helloName()))) {
     throw new Error("Windows Hello is not available here: it needs Windows with a PIN, fingerprint or face set up, and the hushkey-window helper built.");
@@ -793,7 +1055,10 @@ export async function enableHelloLock(signal?: AbortSignal): Promise<void> {
   const home = dataDir();
   let helloCreated = false;
   try {
-    const wrapped = await wrapWithHello(helloName(), key, "hushkey · set up Windows Hello lock", signal);
+    const effectiveReason =
+      reason ??
+      (resolveHelloLang() === "zh" ? "Hushkey · 设置 Windows Hello 锁定" : "Hushkey · Set up Windows Hello lock");
+    const wrapped = await wrapWithHello(helloName(), key, effectiveReason, signal);
     helloCreated = true;
     await withLock(() => {
       // Only swap in the locked form if the store still holds the key that was just wrapped.
@@ -838,7 +1103,7 @@ export async function enablePassphraseLock(passphrase: string): Promise<void> {
 /**
  * Puts the master key behind a post-quantum hybrid lock (`hybrid1.`: Windows Hello + Argon2id passphrase + HKDF-SHA-512 + AES-256-GCM).
  */
-export async function enableHybridLock(passphrase: string, signal?: AbortSignal): Promise<void> {
+export async function enableHybridLock(passphrase: string, signal?: AbortSignal, reason?: string): Promise<void> {
   if (vaultLocked()) throw new Error(`The vault is already locked (${vaultLockMode()}). Run \`hushkey unlock\` first.`);
   if (typeof passphrase !== "string" || passphrase.length < MIN_LOCK_PASSPHRASE) {
     throw new Error(`Passphrase must be at least ${MIN_LOCK_PASSPHRASE} characters.`);
@@ -851,7 +1116,9 @@ export async function enableHybridLock(passphrase: string, signal?: AbortSignal)
   let helloCreated = false;
   try {
     const challenge = randomBytes(32);
-    const helloSig = await createAndVerifyHello(helloName(), challenge, "hushkey · set up hybrid lock", signal);
+    const effectiveReason =
+      reason ?? (resolveHelloLang() === "zh" ? "Hushkey · 设置混合锁定" : "Hushkey · Set up hybrid lock");
+    const helloSig = await createAndVerifyHello(helloName(), challenge, effectiveReason, signal);
     helloCreated = true;
     const wrapped = wrapWithHybrid(helloSig, challenge, key, passphrase);
     await withLock(() => {
@@ -1050,6 +1317,11 @@ export function normalizeGroup(raw: string | undefined): string | undefined {
   return group ? group : undefined;
 }
 
+/** Case-insensitive canonical key for a group label (`""` when unset), preserving `normalizeGroup` display casing. */
+export function groupKey(group: string | undefined): string {
+  return (normalizeGroup(group) ?? "").toLowerCase();
+}
+
 function seal(
   key: Buffer,
   name: string,
@@ -1117,6 +1389,10 @@ function unseal(key: Buffer, name: string, entry: StoredEntry): string {
     }
   }
   throw new Error(`Unsupported entry AAD version (${String(entry.aad)}) for ${name}.`);
+}
+
+function isExpired(entry: Pick<StoredEntry, "expiresAt">, now = Date.now()): boolean {
+  return Boolean(entry.expiresAt && Date.parse(entry.expiresAt) <= now);
 }
 
 function purgeExpired(vault: VaultFile, now = Date.now()): boolean {
@@ -1241,31 +1517,91 @@ export async function listSecrets(): Promise<SecretMeta[]> {
 }
 
 /**
- * Filters a list by a free-text query over name, purpose and group. The whole phrase is tried
- * first, then every word, then any word (best matches first): a caller that writes
- * "cloudflare main account dns" should get the Cloudflare entries back, not an empty list that
- * reads as "not stored" and leads to the same secret being asked for again.
+ * Filters and ranks a secret list by a free-text query over name (raw, space-separated, and
+ * underscore-free concatenated forms), purpose, and group. Combines ranked strong buckets
+ * (exact/prefix name > all-words-in-name > contiguous whole phrase > all-words across fields)
+ * without short-circuiting name matches when `whole` matches only `purpose`, then falls back
+ * to partial multi-word matches ranked by hit count.
  */
 export function searchSecrets<T extends { name: string; purpose?: string | undefined; group?: string | undefined }>(list: T[], query: string): T[] {
   const phrase = query.trim().toLowerCase();
   if (!phrase) return list;
-  const text = (item: T) => `${item.name} ${item.name.replace(/_/g, " ")} ${item.purpose ?? ""} ${item.group ?? ""}`.toLowerCase();
-  const whole = list.filter((item) => text(item).includes(phrase));
-  if (whole.length > 0) return whole;
-  const words = [...new Set(phrase.split(/[\s,;，、]+/).filter((word) => word.length >= 2))];
+
+  const rawTokens = phrase.split(/[\s,;，、_.\-/]+/).filter(Boolean);
+  const keepSingleChar = rawTokens.length >= 2;
+  const words = [...new Set(rawTokens.filter((word) => (keepSingleChar ? word.length >= 1 : word.length >= 2)))];
+  const hasPhraseCompact = !/[,;，、]/.test(phrase);
+  const phraseCompact = hasPhraseCompact ? phrase.replace(/[\s_.\-/]+/g, "") : "";
+
+  const wordMatchers = words.map((word) => {
+    if (word.length === 1 && /^[a-z0-9]$/.test(word)) {
+      const re = new RegExp(`(?:^|[^a-z0-9])${word}`);
+      return (haystack: string) => re.test(haystack);
+    }
+    return (haystack: string) => haystack.includes(word);
+  });
+
+  const exactName: T[] = [];
+  const prefixName: T[] = [];
+  const nameAllWords: T[] = [];
+  const wholeMatch: T[] = [];
+  const allWordsMatch: T[] = [];
+  const partialScored: Array<{ item: T; hits: number; nameHits: number }> = [];
+
+  for (const item of list) {
+    const nameLower = item.name.toLowerCase();
+    const nameSpace = nameLower.replace(/_/g, " ");
+    const nameCompact = nameLower.replace(/_/g, "");
+    const nameText = `${nameLower} ${nameSpace} ${nameCompact}`;
+    const fullText = `${nameText} ${(item.purpose ?? "").toLowerCase()} ${(item.group ?? "").toLowerCase()}`;
+
+    const isExact =
+      nameLower === phrase ||
+      nameSpace === phrase ||
+      (phraseCompact.length >= 2 && nameCompact === phraseCompact);
+    const isPrefix =
+      !isExact &&
+      (nameLower.startsWith(phrase) ||
+        nameSpace.startsWith(phrase) ||
+        (phraseCompact.length >= 2 && nameCompact.startsWith(phraseCompact)));
+    const isWhole =
+      fullText.includes(phrase) || (phraseCompact.length >= 2 && fullText.includes(phraseCompact));
+
+    let hits = 0;
+    let nameHits = 0;
+    for (const matchWord of wordMatchers) {
+      if (matchWord(fullText)) hits++;
+      if (matchWord(nameText)) nameHits++;
+    }
+    const hasAllWords = words.length >= 2 && hits === words.length;
+    const hasAllWordsInName = words.length >= 2 && nameHits === words.length;
+
+    if (isExact) exactName.push(item);
+    else if (isPrefix) prefixName.push(item);
+    else if (hasAllWordsInName) nameAllWords.push(item);
+    else if (isWhole) wholeMatch.push(item);
+    else if (hasAllWords) allWordsMatch.push(item);
+    else if (words.length >= 2 && hits > 0) {
+      partialScored.push({ item, hits, nameHits });
+    }
+  }
+
+  const strong = [...exactName, ...prefixName, ...nameAllWords, ...wholeMatch, ...allWordsMatch];
+  if (strong.length > 0) {
+    return [...new Set(strong)];
+  }
   if (words.length < 2) return [];
-  const scored = list.map((item) => ({ item, hits: words.filter((word) => text(item).includes(word)).length }));
-  const every = scored.filter((entry) => entry.hits === words.length);
-  if (every.length > 0) return every.map((entry) => entry.item);
-  return scored
-    .filter((entry) => entry.hits > 0)
-    .sort((a, b) => b.hits - a.hits)
+  return partialScored
+    .sort((a, b) => b.hits - a.hits || b.nameHits - a.nameHits)
     .map((entry) => entry.item);
 }
 
-/** How many stored secrets have no fingerprint yet (stored before fingerprints existed); `hushkey migrate` adds them. */
+/** How many live stored secrets have no fingerprint yet (stored before fingerprints existed); `hushkey migrate` adds them. */
 export async function missingFingerprints(): Promise<number> {
-  return withLock(() => Object.values(readVault().entries).filter((entry) => !entry.fp).length);
+  return withLock(() => {
+    const now = Date.now();
+    return Object.values(readVault().entries).filter((entry) => !isExpired(entry, now) && !entry.fp).length;
+  });
 }
 
 export async function getMeta(name: string): Promise<SecretMeta | undefined> {
@@ -1294,7 +1630,7 @@ export async function hasTemporaryAccess(
       (g) =>
         Date.parse(g.until) > now &&
         (g.client === rawClient || normalizeGrantClient(g.client) === wantClient) &&
-        g.cwd === wantCwd,
+        (g.cwd === wantCwd || normalizeScopeCwd(g.cwd) === wantCwd),
     );
     if (!matched) return false;
     // Verify the authenticated ciphertext so a forged or reordered grant block in vault.json cannot pass.
@@ -1495,9 +1831,11 @@ export async function setSecrets(
       const nowMs = Date.now();
       const result: BatchResult = { added: [], replaced: [], skipped: [], duplicates: {} };
       let key: Buffer | undefined;
+      const ephemeralBatchKey = randomBytes(32);
       try {
         // Compute duplicate fingerprints when the key is already available (unlocked vault or cached unlock),
         // without forcing a Windows Hello / passphrase prompt or minting a new key solely for a dry-run preview.
+        // When locked or not yet initialized, still detect intra-batch duplicates via ephemeral per-call HMAC.
         let stored: string | null = null;
         try {
           stored = keyringEntry().getPassword();
@@ -1510,34 +1848,49 @@ export async function setSecrets(
         } else if (stored) {
           key = masterKey(vault);
         }
-        const fingerprints = new Map<string, string[]>();
-        if (key) {
-          for (const [name, entry] of Object.entries(vault.entries)) {
-            if (entry.expiresAt && Date.parse(entry.expiresAt) <= nowMs) continue;
-            if (entry.fp) fingerprints.set(entry.fp, [...(fingerprints.get(entry.fp) ?? []), name]);
-          }
-        }
+
+        const activeItems: Array<{ item: NewSecret; replacing: boolean; tag: string }> = [];
+        const replacedNames = new Set<string>();
         for (const item of items) {
           const rawPrevious = vault.entries[item.name];
-          const previous =
-            rawPrevious && (!rawPrevious.expiresAt || Date.parse(rawPrevious.expiresAt) > nowMs)
-              ? rawPrevious
-              : undefined;
+          const previous = rawPrevious && !isExpired(rawPrevious, nowMs) ? rawPrevious : undefined;
           const canOverwrite =
             options.overwrite !== false && (!options.allowedOverwrite || options.allowedOverwrite.has(item.name));
           if (previous && !canOverwrite) {
             result.skipped.push(item.name);
             continue;
           }
-          if (key) {
-            const fp = fingerprint(key, item.value);
-            const same = (fingerprints.get(fp) ?? []).filter((other) => other !== item.name);
-            if (same.length > 0) result.duplicates[item.name] = same;
+          const tag = key
+            ? fingerprint(key, item.value)
+            : createHmac("sha256", ephemeralBatchKey).update(item.value, "utf8").digest("base64url").slice(0, 22);
+          activeItems.push({ item, replacing: Boolean(previous), tag });
+          if (previous) replacedNames.add(item.name);
+        }
+
+        const byTag = new Map<string, string[]>();
+        const addTag = (tag: string, name: string) => {
+          const existing = byTag.get(tag);
+          if (!existing) byTag.set(tag, [name]);
+          else if (!existing.includes(name)) existing.push(name);
+        };
+
+        if (key) {
+          for (const [name, entry] of Object.entries(vault.entries)) {
+            if (isExpired(entry, nowMs) || replacedNames.has(name)) continue;
+            if (entry.fp) addTag(entry.fp, name);
           }
-          (previous ? result.replaced : result.added).push(item.name);
+        }
+        for (const { item, tag } of activeItems) {
+          addTag(tag, item.name);
+        }
+        for (const { item, replacing, tag } of activeItems) {
+          const same = (byTag.get(tag) ?? []).filter((other) => other !== item.name);
+          if (same.length > 0) result.duplicates[item.name] = same;
+          (replacing ? result.replaced : result.added).push(item.name);
         }
         return result;
       } finally {
+        zeroize(ephemeralBatchKey);
         releaseMasterKey(key);
       }
     });
@@ -1552,10 +1905,9 @@ export async function setSecrets(
       const now = new Date(nowMs).toISOString();
       const result: BatchResult = { added: [], replaced: [], skipped: [], duplicates: {} };
       let tightened = false;
-      const fingerprints = new Map<string, string[]>();
-      for (const [name, entry] of Object.entries(vault.entries)) {
-        if (entry.fp) fingerprints.set(entry.fp, [...(fingerprints.get(entry.fp) ?? []), name]);
-      }
+
+      const activeItems: Array<{ item: NewSecret; fp: string }> = [];
+      const replacedNames = new Set<string>();
       for (const item of items) {
         const previous = vault.entries[item.name];
         const canOverwrite =
@@ -1564,7 +1916,26 @@ export async function setSecrets(
           result.skipped.push(item.name);
           continue;
         }
-        const fp = fingerprint(key, item.value);
+        activeItems.push({ item, fp: fingerprint(key, item.value) });
+        if (previous) replacedNames.add(item.name);
+      }
+
+      const fingerprints = new Map<string, string[]>();
+      const addFp = (fp: string, name: string) => {
+        const existing = fingerprints.get(fp);
+        if (!existing) fingerprints.set(fp, [name]);
+        else if (!existing.includes(name)) existing.push(name);
+      };
+      for (const [name, entry] of Object.entries(vault.entries)) {
+        if (replacedNames.has(name)) continue;
+        if (entry.fp) addFp(entry.fp, name);
+      }
+      for (const { item, fp } of activeItems) {
+        addFp(fp, item.name);
+      }
+
+      for (const { item, fp } of activeItems) {
+        const previous = vault.entries[item.name];
         const same = (fingerprints.get(fp) ?? []).filter((other) => other !== item.name);
         if (same.length > 0) result.duplicates[item.name] = same;
         (previous ? result.replaced : result.added).push(item.name);
@@ -1587,7 +1958,6 @@ export async function setSecrets(
         if (group) entry.group = group;
         if (item.client) entry.client = formatClientName(item.client) ?? item.client;
         vault.entries[item.name] = entry;
-        fingerprints.set(fp, [...(fingerprints.get(fp) ?? []), item.name]);
       }
       if (!options.dryRun && (result.added.length + result.replaced.length > 0 || purged)) {
         writeVault(vault, { keepPrev: !purged && !tightened });
@@ -2176,7 +2546,16 @@ const STALE_VAULT_COPY_PATTERNS = [
   /^vault\.json\.damaged-/i,
 ];
 
-const PROTECTED_VAULT_FILES = new Set(["vault.json", "vault.json.prev", "vault.lock", "activity.jsonl"]);
+const PROTECTED_VAULT_FILES = new Set([
+  "vault.json",
+  "vault.json.prev",
+  "vault.lock",
+  "activity.jsonl",
+  "relock.epoch",
+  "runtime-state.json",
+  "ui-prefs.json",
+  "ui-state.json",
+]);
 
 /** Lists and safely deletes stale vault copies in `dataDir()`. Returns the basenames actually removed. */
 export function cleanStaleVaultCopies(): string[] {
@@ -2329,36 +2708,40 @@ async function mergeImportedEntries(
     throw new Error("The backup holds no secrets list.");
   }
   if (options.dryRun) {
-    const vault = readVault();
-    const result = { added: [] as string[], replaced: [] as string[], skipped: [] as string[], invalid: [] as string[], turnsOffAsking: false };
-    for (const [rawName, raw] of Object.entries(entries)) {
-      let name: string;
-      try {
-        name = normalizeName(rawName);
-      } catch {
-        result.invalid.push(rawName.slice(0, 64));
-        continue;
+    return withLock(() => {
+      const vault = readVault();
+      const nowMs = Date.now();
+      const result = { added: [] as string[], replaced: [] as string[], skipped: [] as string[], invalid: [] as string[], turnsOffAsking: false };
+      for (const [rawName, raw] of Object.entries(entries)) {
+        let name: string;
+        try {
+          name = normalizeName(rawName);
+        } catch {
+          result.invalid.push(rawName.slice(0, 64));
+          continue;
+        }
+        const item = readExported(raw);
+        if (!item) {
+          result.invalid.push(name);
+          continue;
+        }
+        const expired = item.expiresAt !== null && Date.parse(item.expiresAt) <= nowMs;
+        const rawExisting = vault.entries[name];
+        const existing = rawExisting && !isExpired(rawExisting, nowMs) ? rawExisting : undefined;
+        const canOverwrite = Boolean(options.overwrite) && (!options.allowedOverwrite || options.allowedOverwrite.has(name));
+        if (expired || (existing && !canOverwrite)) {
+          result.skipped.push(name);
+          continue;
+        }
+        if (existing) {
+          result.replaced.push(name);
+          if (existing.confirm !== false && item.confirm === false) result.turnsOffAsking = true;
+        } else {
+          result.added.push(name);
+        }
       }
-      const item = readExported(raw);
-      if (!item) {
-        result.invalid.push(name);
-        continue;
-      }
-      const expired = item.expiresAt !== null && Date.parse(item.expiresAt) <= Date.now();
-      const existing = vault.entries[name];
-      const canOverwrite = Boolean(options.overwrite) && (!options.allowedOverwrite || options.allowedOverwrite.has(name));
-      if (expired || (existing && !canOverwrite)) {
-        result.skipped.push(name);
-        continue;
-      }
-      if (existing) {
-        result.replaced.push(name);
-        if (existing.confirm !== false && item.confirm === false) result.turnsOffAsking = true;
-      } else {
-        result.added.push(name);
-      }
-    }
-    return result;
+      return result;
+    });
   }
   return withKey(() => {
     const vault = readVault();
@@ -2463,8 +2846,20 @@ export function inspectBackup(file: string): BackupInspection {
 export async function importVault(
   file: string,
   passphrase: string,
-  options: { overwrite?: boolean | undefined; reason?: string | undefined; signal?: AbortSignal | undefined } = {},
-): Promise<{ added: string[]; replaced: string[]; skipped: string[]; invalid: string[] }> {
+  options: {
+    overwrite?: boolean | undefined;
+    dryRun?: boolean | undefined;
+    allowedOverwrite?: ReadonlySet<string> | undefined;
+    reason?: string | undefined;
+    signal?: AbortSignal | undefined;
+  } = {},
+): Promise<{
+  added: string[];
+  replaced: string[];
+  skipped: string[];
+  invalid: string[];
+  turnsOffAsking?: boolean;
+}> {
   let envelope: Record<string, unknown>;
   try {
     const raw = JSON.parse(file) as unknown;
@@ -2594,8 +2989,20 @@ export async function importVault(
     throw new Error("Not a hushkey backup file.");
   }
 
-  const { added, replaced, skipped, invalid } = await mergeImportedEntries(entries, options);
-  return { added, replaced, skipped, invalid };
+  const { added, replaced, skipped, invalid, turnsOffAsking } = await mergeImportedEntries(entries, {
+    overwrite: options.overwrite,
+    dryRun: options.dryRun,
+    allowedOverwrite: options.allowedOverwrite,
+    reason: options.reason,
+    signal: options.signal,
+  });
+  return {
+    added,
+    replaced,
+    skipped,
+    invalid,
+    ...(options.dryRun ? { turnsOffAsking } : {}),
+  };
 }
 
 /** Restores secrets from a v2 post-quantum backup (ML-KEM-1024 + optional ML-DSA-87 signature verification). */
@@ -2673,7 +3080,8 @@ export function vaultStatus(): VaultStatus {
     // The credential store is unreachable; reported as missing.
   }
   const lockMode = lockModeOf(stored);
-  const allEntries = Object.values(vault.entries);
+  const now = Date.now();
+  const allEntries = Object.values(vault.entries).filter((entry) => !isExpired(entry, now));
   const v2Entries = allEntries.filter((entry) => entry.aad === 3).length;
   const v1Entries = allEntries.length - v2Entries;
   return {
@@ -2702,10 +3110,12 @@ export function vaultStatus(): VaultStatus {
 /** Removes the vault file, backup copy, lock file and master key. Used by tests and `hushkey reset`. */
 export async function destroyVault(): Promise<void> {
   if (helloLocked()) await forgetHelloKey(helloName());
-  relock();
+  clearLocalKey();
   await withLock(() => {
     removeFile(vaultPath());
     removeFile(prevPath());
+    removeFile(relockEpochPath());
+    removeFile(runtimeStatePath());
     removeCredential();
   });
   removeFile(lockPath());

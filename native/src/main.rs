@@ -37,6 +37,7 @@ enum Message {
     Show,
     Hide,
     Unhide,
+    AllowForeground,
     Attention,
     Fit(f64, f64),
     Drag,
@@ -170,6 +171,7 @@ fn parse(message: &str) -> Option<Message> {
         "show" => Some(Message::Show),
         "hide" => Some(Message::Hide),
         "unhide" => Some(Message::Unhide),
+        "allow-foreground" => Some(Message::AllowForeground),
         "attention" => Some(Message::Attention),
         "drag" => Some(Message::Drag),
         "minimize" => Some(Message::Minimize),
@@ -565,21 +567,93 @@ pub(crate) fn is_hushkey_window_process(hwnd: windows_sys::Win32::Foundation::HW
 }
 
 #[cfg(windows)]
+const MANAGER_INSTANCE_MUTEX_NAME: &str = "Local\\HushkeyControlCenterInstance";
+
+#[cfg(windows)]
+fn allow_any_foreground() {
+    use windows_sys::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow;
+    const ASFW_ANY: u32 = u32::MAX;
+    unsafe {
+        AllowSetForegroundWindow(ASFW_ANY);
+    }
+}
+
+#[cfg(windows)]
+fn manager_prop_wide() -> [u16; 15] {
+    [
+        b'H' as u16,
+        b'u' as u16,
+        b's' as u16,
+        b'h' as u16,
+        b'k' as u16,
+        b'e' as u16,
+        b'y' as u16,
+        b'M' as u16,
+        b'a' as u16,
+        b'n' as u16,
+        b'a' as u16,
+        b'g' as u16,
+        b'e' as u16,
+        b'r' as u16,
+        0,
+    ]
+}
+
+#[cfg(windows)]
+fn has_manager_prop(hwnd: windows_sys::Win32::Foundation::HWND) -> bool {
+    use windows_sys::Win32::UI::WindowsAndMessaging::GetPropW;
+    let prop = manager_prop_wide();
+    (unsafe { GetPropW(hwnd, prop.as_ptr()) } as usize) == 1
+}
+
+#[cfg(windows)]
+fn tag_manager_window(hwnd: windows_sys::Win32::Foundation::HWND) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::SetPropW;
+    let prop = manager_prop_wide();
+    unsafe {
+        SetPropW(hwnd, prop.as_ptr(), std::ptr::without_provenance_mut(1));
+    }
+}
+
+#[cfg(windows)]
+fn untag_manager_window(hwnd: windows_sys::Win32::Foundation::HWND) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::RemovePropW;
+    let prop = manager_prop_wide();
+    unsafe {
+        RemovePropW(hwnd, prop.as_ptr());
+    }
+}
+
+#[cfg(windows)]
+fn find_tagged_manager_window() -> windows_sys::Win32::Foundation::HWND {
+    use windows_sys::Win32::UI::WindowsAndMessaging::FindWindowExW;
+    let mut prev = std::ptr::null_mut();
+    loop {
+        let hwnd = unsafe { FindWindowExW(std::ptr::null_mut(), prev, std::ptr::null(), std::ptr::null()) };
+        if hwnd.is_null() {
+            return std::ptr::null_mut();
+        }
+        prev = hwnd;
+        if has_manager_prop(hwnd) && is_hushkey_window_process(hwnd) {
+            return hwnd;
+        }
+    }
+}
+
+#[cfg(windows)]
 fn find_window_by_title(title: &str, require_non_topmost: bool) -> windows_sys::Win32::Foundation::HWND {
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         FindWindowExW, GetWindowLongW, IsWindowVisible, GWL_EXSTYLE, WS_EX_TOPMOST,
     };
     let title_wide: Vec<u16> = title.encode_utf16().chain(Some(0)).collect();
     let mut prev = std::ptr::null_mut();
+    let mut hidden_fallback = std::ptr::null_mut();
     loop {
         let hwnd = unsafe { FindWindowExW(std::ptr::null_mut(), prev, std::ptr::null(), title_wide.as_ptr()) };
         if hwnd.is_null() {
-            return std::ptr::null_mut();
+            return hidden_fallback;
         }
         prev = hwnd;
-        if unsafe { IsWindowVisible(hwnd) == 0 } {
-            continue;
-        }
         if !is_hushkey_window_process(hwnd) {
             continue;
         }
@@ -589,38 +663,64 @@ fn find_window_by_title(title: &str, require_non_topmost: bool) -> windows_sys::
                 continue;
             }
         }
-        return hwnd;
+        if has_manager_prop(hwnd) || unsafe { IsWindowVisible(hwnd) != 0 } {
+            return hwnd;
+        }
+        if hidden_fallback.is_null() {
+            hidden_fallback = hwnd;
+        }
     }
 }
 
 #[cfg(windows)]
-fn find_and_focus_window(title: &str, require_non_topmost: bool) -> bool {
+fn wake_and_focus_window(hwnd: windows_sys::Win32::Foundation::HWND) -> bool {
+    use windows_sys::Win32::Foundation::BOOL;
+    use windows_sys::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_CLOAK};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        AllowSetForegroundWindow, GetWindowThreadProcessId, IsIconic, SetForegroundWindow, ShowWindow, SW_RESTORE,
-        SW_SHOW,
+        AllowSetForegroundWindow, BringWindowToTop, GetWindowThreadProcessId, IsIconic, IsWindowVisible, IsZoomed,
+        SetForegroundWindow, ShowWindow, SW_RESTORE, SW_SHOW, SW_SHOWMAXIMIZED,
     };
-    let hwnd = find_window_by_title(title, require_non_topmost);
     if hwnd.is_null() {
         return false;
     }
+    let uncloak: BOOL = 0;
     let mut pid: u32 = 0;
     unsafe {
         GetWindowThreadProcessId(hwnd, &mut pid);
         if pid != 0 {
             AllowSetForegroundWindow(pid);
         }
+        DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_CLOAK as u32,
+            &uncloak as *const _ as *const _,
+            std::mem::size_of_val(&uncloak) as u32,
+        );
         if IsIconic(hwnd) != 0 {
             ShowWindow(hwnd, SW_RESTORE);
+        } else if IsWindowVisible(hwnd) == 0 && IsZoomed(hwnd) != 0 {
+            ShowWindow(hwnd, SW_SHOWMAXIMIZED);
         } else {
             ShowWindow(hwnd, SW_SHOW);
         }
+        BringWindowToTop(hwnd);
         SetForegroundWindow(hwnd);
     }
     true
 }
 
 #[cfg(windows)]
+fn find_and_focus_window(title: &str, require_non_topmost: bool) -> bool {
+    let hwnd = find_window_by_title(title, require_non_topmost);
+    wake_and_focus_window(hwnd)
+}
+
+#[cfg(windows)]
 pub(crate) fn find_existing_manager_window() -> windows_sys::Win32::Foundation::HWND {
+    let tagged = find_tagged_manager_window();
+    if !tagged.is_null() {
+        return tagged;
+    }
     find_window_by_title("Hushkey", true)
 }
 
@@ -630,7 +730,11 @@ fn has_existing_manager_window() -> bool {
 }
 
 #[cfg(windows)]
-fn focus_existing_manager_window() -> bool {
+pub(crate) fn focus_existing_manager_window() -> bool {
+    let hwnd = find_existing_manager_window();
+    if !hwnd.is_null() {
+        return wake_and_focus_window(hwnd);
+    }
     find_and_focus_window("Hushkey", true)
 }
 
@@ -649,7 +753,7 @@ fn show_error_dialog(message: &str) {
     }
 }
 
-fn resolve_cli_path(explicit: Option<&Path>, exe_path: Option<&Path>) -> Option<PathBuf> {
+pub(crate) fn resolve_cli_path(explicit: Option<&Path>, exe_path: Option<&Path>) -> Option<PathBuf> {
     if let Some(path) = explicit {
         return Some(path.to_path_buf());
     }
@@ -664,6 +768,25 @@ fn resolve_cli_path(explicit: Option<&Path>, exe_path: Option<&Path>) -> Option<
 }
 
 pub(crate) fn launch_ui(explicit_cli: Option<&Path>) -> i32 {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::Threading::OpenMutexW;
+        const SYNCHRONIZE: u32 = 0x0010_0000;
+        let inst_wide: Vec<u16> = MANAGER_INSTANCE_MUTEX_NAME.encode_utf16().chain(Some(0)).collect();
+        let existing_inst = unsafe { OpenMutexW(SYNCHRONIZE, 0, inst_wide.as_ptr()) };
+        if !existing_inst.is_null() {
+            let _guard = OwnedHandle(existing_inst);
+            for attempt in 0..30 {
+                if focus_existing_manager_window() {
+                    return 0;
+                }
+                if attempt < 29 {
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+            }
+            return 0;
+        }
+    }
     #[cfg(windows)]
     let _launch_mutex = {
         use windows_sys::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS};
@@ -874,23 +997,24 @@ const fn colorref(r: u8, g: u8, b: u8) -> u32 {
 #[cfg(any(windows, test))]
 fn dwm_border_colorref(theme: Theme, focused: bool) -> u32 {
     match (theme, focused) {
-        (Theme::Dark, true) => colorref(0x2A, 0x2A, 0x2E),
-        (Theme::Dark, false) => colorref(0x1C, 0x1C, 0x1F),
-        (Theme::Light, true) => colorref(0xD1, 0xD0, 0xCC),
-        (Theme::Light, false) => colorref(0xE3, 0xE2, 0xDE),
-        (_, true) => colorref(0xD1, 0xD0, 0xCC),
-        (_, false) => colorref(0xE3, 0xE2, 0xDE),
+        (Theme::Dark, true) => colorref(0x34, 0x37, 0x40),
+        (Theme::Dark, false) => colorref(0x22, 0x24, 0x2B),
+        (Theme::Light, true) => colorref(0xC8, 0xC3, 0xB8),
+        (Theme::Light, false) => colorref(0xDD, 0xD9, 0xCF),
+        (_, true) => colorref(0xC8, 0xC3, 0xB8),
+        (_, false) => colorref(0xDD, 0xD9, 0xCF),
     }
 }
 
 #[cfg(any(windows, test))]
 fn dwm_caption_colorref(theme: Theme, resizable: bool) -> u32 {
     match (theme, resizable) {
-        (Theme::Dark, true) => colorref(0x0C, 0x0C, 0x0E),
-        (Theme::Dark, false) => colorref(0x09, 0x09, 0x0A),
-        (Theme::Light, true) => colorref(0xF1, 0xF0, 0xEC),
-        (Theme::Light, false) => colorref(0xF7, 0xF6, 0xF3),
-        (_, _) => colorref(0xF7, 0xF6, 0xF3),
+        (Theme::Dark, true) => colorref(0x16, 0x18, 0x1D),
+        (Theme::Dark, false) => colorref(0x10, 0x11, 0x14),
+        (Theme::Light, true) => colorref(0xEA, 0xE7, 0xDF),
+        (Theme::Light, false) => colorref(0xF3, 0xF1, 0xEB),
+        (_, true) => colorref(0xEA, 0xE7, 0xDF),
+        (_, false) => colorref(0xF3, 0xF1, 0xEB),
     }
 }
 
@@ -1004,9 +1128,9 @@ fn show_window_preserving_maximized(window: &Window, maximized: bool) {
 
 fn canvas_background(theme: Theme) -> (u8, u8, u8, u8) {
     if theme == Theme::Dark {
-        (0x09, 0x09, 0x0A, 255)
+        (0x10, 0x11, 0x14, 255)
     } else {
-        (0xF7, 0xF6, 0xF3, 255)
+        (0xF3, 0xF1, 0xEB, 255)
     }
 }
 
@@ -1185,6 +1309,27 @@ mod native_clipboard {
         if id == 0 { None } else { Some(id) }
     }
 
+    #[derive(Debug, PartialEq, Eq)]
+    pub(crate) enum ClearHashSource {
+        Arg(String),
+        Stdin,
+    }
+
+    fn normalize_sha256_hex(raw: &str) -> Option<String> {
+        let trimmed = raw.trim();
+        if trimmed.len() != 64 || !trimmed.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return None;
+        }
+        Some(trimmed.to_ascii_lowercase())
+    }
+
+    pub(crate) fn clear_now() -> bool {
+        let Some(_guard) = open_with_retry(12, Duration::from_millis(20)) else {
+            return false;
+        };
+        unsafe { EmptyClipboard() != 0 }
+    }
+
     pub(crate) fn parse_write_args(args: &[String]) -> Option<(Option<u64>, bool)> {
         let mut clear_ms: Option<u64> = None;
         let mut plain = false;
@@ -1207,20 +1352,72 @@ mod native_clipboard {
         Some((clear_ms, plain))
     }
 
-    pub(crate) fn parse_clear_args(args: &[String]) -> Option<(String, u64, Option<u32>)> {
+    pub(crate) fn parse_clear_invocation(args: &[String]) -> Option<(ClearHashSource, u64, Option<u32>)> {
         if args.len() < 2 || args.len() > 3 {
             return None;
         }
-        let expected = args[0].trim().to_ascii_lowercase();
-        if expected.len() != 64 || !expected.bytes().all(|b| b.is_ascii_hexdigit()) {
-            return None;
-        }
+        let source = if args[0] == "--hash-stdin" {
+            ClearHashSource::Stdin
+        } else {
+            ClearHashSource::Arg(normalize_sha256_hex(&args[0])?)
+        };
         let ms = args[1].parse::<u64>().ok()?;
         let expected_seq = match args.get(2) {
             Some(raw) => Some(raw.trim().parse::<u32>().ok()?),
             None => None,
         };
-        Some((expected, ms, expected_seq))
+        Some((source, ms, expected_seq))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn parse_clear_args(args: &[String]) -> Option<(String, u64, Option<u32>)> {
+        let (ClearHashSource::Arg(expected), ms, seq) = parse_clear_invocation(args)? else {
+            return None;
+        };
+        Some((expected, ms, seq))
+    }
+
+    pub(crate) fn resolve_clear_request(
+        args: &[String],
+        stdin_line: Option<&str>,
+    ) -> Option<(String, u64, Option<u32>)> {
+        let (source, ms, seq) = parse_clear_invocation(args)?;
+        let hash = match source {
+            ClearHashSource::Arg(h) => h,
+            ClearHashSource::Stdin => {
+                let first_line = stdin_line?.lines().next().unwrap_or("");
+                normalize_sha256_hex(first_line)?
+            }
+        };
+        Some((hash, ms, seq))
+    }
+
+    fn read_stdin_first_line() -> Option<String> {
+        let mut buf = [0u8; 256];
+        let mut total = 0usize;
+        let mut stdin = std::io::stdin().lock();
+        while total < buf.len() {
+            match stdin.read(&mut buf[total..]) {
+                Ok(0) => break,
+                Ok(n) => {
+                    total += n;
+                    if buf[..total].contains(&b'\n') {
+                        break;
+                    }
+                }
+                Err(err) if err.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(_) => {
+                    zeroize_bytes(&mut buf);
+                    return None;
+                }
+            }
+        }
+        let line = std::str::from_utf8(&buf[..total])
+            .ok()
+            .and_then(|s| s.lines().next())
+            .map(String::from);
+        zeroize_bytes(&mut buf);
+        line
     }
 
     pub(crate) fn write(args: &[String]) -> i32 {
@@ -1282,59 +1479,82 @@ mod native_clipboard {
         zeroize_bytes(&mut utf16_bytes);
 
         let Some(seq) = written_seq else {
+            if let Some(h) = clear_hash {
+                let mut hb = h.into_bytes();
+                zeroize_bytes(&mut hb);
+            }
             return 1;
         };
 
         if let (Some(ms), Some(hash)) = (clear_ms.filter(|&ms| ms > 0), clear_hash) {
             if let Ok(exe) = std::env::current_exe() {
                 let mut cmd = Command::new(exe);
-                cmd.arg("clipboard-clear").arg(&hash).arg(ms.to_string());
+                cmd.arg("clipboard-clear").arg("--hash-stdin").arg(ms.to_string());
                 if seq != 0 {
                     cmd.arg(seq.to_string());
                 }
-                let _ = cmd
-                    .stdin(Stdio::null())
+                if let Ok(mut child) = cmd
+                    .stdin(Stdio::piped())
                     .stdout(Stdio::null())
                     .stderr(Stdio::null())
                     .creation_flags(CREATE_NO_WINDOW)
-                    .spawn();
+                    .spawn()
+                {
+                    if let Some(mut child_stdin) = child.stdin.take() {
+                        use std::io::Write;
+                        let _ = child_stdin.write_all(hash.as_bytes());
+                        let _ = child_stdin.write_all(b"\n");
+                    }
+                }
             }
+            let mut hash_bytes = hash.into_bytes();
+            zeroize_bytes(&mut hash_bytes);
         }
         0
     }
 
     pub(crate) fn clear(args: &[String]) -> i32 {
-        let Some((expected, ms, expected_seq)) = parse_clear_args(args) else {
+        let needs_stdin = matches!(
+            parse_clear_invocation(args),
+            Some((ClearHashSource::Stdin, _, _))
+        );
+        let mut stdin_line = if needs_stdin {
+            read_stdin_first_line()
+        } else {
+            None
+        };
+        let resolved = resolve_clear_request(args, stdin_line.as_deref());
+        if let Some(ref mut s) = stdin_line {
+            let mut sb = std::mem::take(s).into_bytes();
+            zeroize_bytes(&mut sb);
+        }
+        let Some((expected_str, ms, _expected_seq)) = resolved else {
             return 2;
         };
+        let mut expected = expected_str.into_bytes();
         if ms > 0 {
             std::thread::sleep(Duration::from_millis(ms));
         }
-        if let Some(seq) = expected_seq.filter(|&s| s != 0) {
-            let current_seq = unsafe { GetClipboardSequenceNumber() };
-            if current_seq != 0 && current_seq != seq {
-                return 0;
-            }
-        }
+        // Always inspect current CF_UNICODETEXT even if GetClipboardSequenceNumber() changed:
+        // clipboard monitors / delayed-render probes can bump the sequence number without
+        // replacing the copied secret, and we must still wipe it cleanly if the digest matches.
         let Some(_guard) = open_with_retry(10, Duration::from_millis(50)) else {
+            zeroize_bytes(&mut expected);
             return 0;
         };
-        if let Some(seq) = expected_seq.filter(|&s| s != 0) {
-            let current_seq = unsafe { GetClipboardSequenceNumber() };
-            if current_seq != 0 && current_seq != seq {
-                return 0;
-            }
-        }
         let handle = unsafe { GetClipboardData(CF_UNICODETEXT) };
         if handle.is_null() {
+            zeroize_bytes(&mut expected);
             return 0;
         }
         let byte_len = unsafe { GlobalSize(handle) };
         if byte_len < 2 {
+            zeroize_bytes(&mut expected);
             return 0;
         }
         let ptr = unsafe { GlobalLock(handle) } as *const u16;
         if ptr.is_null() {
+            zeroize_bytes(&mut expected);
             return 0;
         }
         let max_units = byte_len / 2;
@@ -1344,18 +1564,25 @@ mod native_clipboard {
         unsafe {
             GlobalUnlock(handle);
         }
-        let current_hash = sha256_hex(&current_utf8);
+        let mut current_hash = sha256_hex(&current_utf8).into_bytes();
         zeroize_bytes(&mut current_utf8);
         if current_hash == expected {
             unsafe {
                 EmptyClipboard();
             }
         }
+        zeroize_bytes(&mut current_hash);
+        zeroize_bytes(&mut expected);
         0
     }
 }
 
-const ICON_RGBA_64: &[u8] = include_bytes!("icon_64.rgba");
+#[cfg(windows)]
+pub(crate) fn clear_clipboard_now() -> bool {
+    native_clipboard::clear_now()
+}
+
+pub(crate) const ICON_RGBA_64: &[u8] = include_bytes!("icon_64.rgba");
 
 /// Returns the 64x64 Prism Vault squircle RGBA icon bytes embedded from `native/src/icon_64.rgba`,
 /// kept in lockstep with `assets/hushkey.ico` and `assets/icon-64.png` by `scripts/generate-icon.mjs`.
@@ -1415,6 +1642,31 @@ fn main() {
     if config.launch_ui {
         std::process::exit(launch_ui(config.cli_path.as_deref()));
     }
+
+    let is_manager = config.resizable && !config.topmost;
+    #[cfg(windows)]
+    let manager_instance_mutex: Option<OwnedHandle> = if is_manager {
+        use windows_sys::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS};
+        use windows_sys::Win32::System::Threading::CreateMutexW;
+        let name_wide: Vec<u16> = MANAGER_INSTANCE_MUTEX_NAME.encode_utf16().chain(Some(0)).collect();
+        let mutex = unsafe { CreateMutexW(std::ptr::null(), 0, name_wide.as_ptr()) };
+        let already_exists = !mutex.is_null() && unsafe { GetLastError() == ERROR_ALREADY_EXISTS };
+        let guard = if mutex.is_null() { None } else { Some(OwnedHandle(mutex)) };
+        if already_exists {
+            for attempt in 0..30 {
+                if focus_existing_manager_window() {
+                    break;
+                }
+                if attempt < 29 {
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+            }
+            return;
+        }
+        guard
+    } else {
+        None
+    };
 
     #[cfg(windows)]
     let parent_handle = match config.parent_pid {
@@ -1502,6 +1754,11 @@ fn main() {
             std::process::exit(1);
         }
     };
+    #[cfg(windows)]
+    if is_manager {
+        use tao::platform::windows::WindowExtWindows;
+        tag_manager_window(window.hwnd() as _);
+    }
     let effective_theme = config.theme.unwrap_or_else(|| window.theme());
     let resizable = config.resizable;
     #[cfg(windows)]
@@ -1623,10 +1880,13 @@ fn main() {
 
     event_loop.run(move |event, _, control_flow| {
         let _keep_alive = &webview;
+        #[cfg(windows)]
+        let _keep_instance_mutex = &manager_instance_mutex;
         let reveal_now = |window: &Window,
                           webview: &wry::WebView,
                           cloaked: &mut bool,
                           revealed: &mut bool,
+                          is_maximized: bool,
                           uncloak_at: &mut Option<Instant>,
                           cloak_deadline: &mut Option<Instant>,
                           pending_attention: &mut bool| {
@@ -1634,16 +1894,31 @@ fn main() {
             unsafe {
                 windows_sys::Win32::Graphics::Dwm::DwmFlush();
             }
+            #[cfg(windows)]
+            {
+                use tao::platform::windows::WindowExtWindows;
+                use windows_sys::Win32::UI::WindowsAndMessaging::IsWindowVisible;
+                let hwnd = window.hwnd() as _;
+                let already_visible = unsafe { IsWindowVisible(hwnd) != 0 };
+                let want_max = is_maximized || window.is_maximized();
+                if *cloaked || !already_visible {
+                    set_transitions_disabled(window, true);
+                    if *cloaked {
+                        let _ = set_cloaked(window, false);
+                        *cloaked = false;
+                    }
+                    if !already_visible || (want_max && !window.is_maximized()) {
+                        show_window_preserving_maximized(window, want_max);
+                    }
+                    set_transitions_disabled(window, false);
+                }
+            }
+            #[cfg(not(windows))]
             if *cloaked {
-                let was_maximized = window.is_maximized();
-                #[cfg(windows)]
-                set_transitions_disabled(window, true);
-                window.set_visible(false);
+                let want_max = is_maximized || window.is_maximized();
                 let _ = set_cloaked(window, false);
                 *cloaked = false;
-                #[cfg(windows)]
-                set_transitions_disabled(window, false);
-                show_window_preserving_maximized(window, was_maximized);
+                show_window_preserving_maximized(window, want_max);
             }
             *uncloak_at = None;
             *cloak_deadline = None;
@@ -1676,6 +1951,7 @@ fn main() {
                         &webview,
                         &mut cloaked,
                         &mut revealed,
+                        is_maximized,
                         &mut uncloak_at,
                         &mut cloak_deadline,
                         &mut pending_attention,
@@ -1727,6 +2003,7 @@ fn main() {
                             &webview,
                             &mut cloaked,
                             &mut revealed,
+                            is_maximized,
                             &mut uncloak_at,
                             &mut cloak_deadline,
                             &mut pending_attention,
@@ -1754,12 +2031,19 @@ fn main() {
                     &webview,
                     &mut cloaked,
                     &mut revealed,
+                    is_maximized,
                     &mut uncloak_at,
                     &mut cloak_deadline,
                     &mut pending_attention,
                 );
             }
+            Event::UserEvent(Message::AllowForeground) => {
+                #[cfg(windows)]
+                allow_any_foreground();
+            }
             Event::UserEvent(Message::Hide) => {
+                #[cfg(windows)]
+                allow_any_foreground();
                 hidden = true;
                 uncloak_at = None;
                 cloak_deadline = None;
@@ -1769,33 +2053,22 @@ fn main() {
             }
             Event::UserEvent(Message::Unhide) => {
                 hidden = false;
-                uncloak_at = None;
-                cloak_deadline = None;
                 if !shown {
                     shown = true;
                     if !restored_bounds {
                         center(&window, offset, true, last_fit);
                     }
                 }
-                #[cfg(windows)]
-                set_transitions_disabled(&window, true);
-                let _ = set_cloaked(&window, false);
-                cloaked = false;
-                #[cfg(windows)]
-                set_transitions_disabled(&window, false);
-                show_window_preserving_maximized(&window, is_maximized || window.is_maximized());
-                if !revealed {
-                    revealed = true;
-                    let _ = webview.evaluate_script("window.__hkRevealed?.()");
-                }
-                window.set_focus();
-                if std::mem::take(&mut pending_attention) {
-                    #[cfg(windows)]
-                    {
-                        use tao::platform::windows::WindowExtWindows;
-                        call_attention(window.hwnd() as _);
-                    }
-                }
+                reveal_now(
+                    &window,
+                    &webview,
+                    &mut cloaked,
+                    &mut revealed,
+                    is_maximized,
+                    &mut uncloak_at,
+                    &mut cloak_deadline,
+                    &mut pending_attention,
+                );
             }
             Event::UserEvent(Message::Attention) => {
                 if cloaked || hidden {
@@ -1896,6 +2169,14 @@ fn main() {
                 }
             }
             Event::UserEvent(Message::Close) | Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => {
+                #[cfg(windows)]
+                {
+                    allow_any_foreground();
+                    if is_manager {
+                        use tao::platform::windows::WindowExtWindows;
+                        untag_manager_window(window.hwnd() as _);
+                    }
+                }
                 if shown {
                     if let Some(ref path) = state_file {
                         let bounds = last_normal_bounds.or_else(|| {
@@ -2059,17 +2340,17 @@ mod tests {
     }
 
     #[test]
-    fn canvas_background_and_dwm_colors_match_monolith_palette() {
-        assert_eq!(canvas_background(Theme::Dark), (0x09, 0x09, 0x0A, 255));
-        assert_eq!(canvas_background(Theme::Light), (0xF7, 0xF6, 0xF3, 255));
-        assert_eq!(dwm_border_colorref(Theme::Dark, true), 0x002E_2A2A);
-        assert_eq!(dwm_border_colorref(Theme::Dark, false), 0x001F_1C1C);
-        assert_eq!(dwm_border_colorref(Theme::Light, true), 0x00CC_D0D1);
-        assert_eq!(dwm_border_colorref(Theme::Light, false), 0x00DE_E2E3);
-        assert_eq!(dwm_caption_colorref(Theme::Dark, true), 0x000E_0C0C);
-        assert_eq!(dwm_caption_colorref(Theme::Dark, false), 0x000A_0909);
-        assert_eq!(dwm_caption_colorref(Theme::Light, true), 0x00EC_F0F1);
-        assert_eq!(dwm_caption_colorref(Theme::Light, false), 0x00F3_F6F7);
+    fn canvas_background_and_dwm_colors_match_atelier_gallery_palette() {
+        assert_eq!(canvas_background(Theme::Dark), (0x10, 0x11, 0x14, 255));
+        assert_eq!(canvas_background(Theme::Light), (0xF3, 0xF1, 0xEB, 255));
+        assert_eq!(dwm_border_colorref(Theme::Dark, true), 0x0040_3734);
+        assert_eq!(dwm_border_colorref(Theme::Dark, false), 0x002B_2422);
+        assert_eq!(dwm_border_colorref(Theme::Light, true), 0x00B8_C3C8);
+        assert_eq!(dwm_border_colorref(Theme::Light, false), 0x00CF_D9DD);
+        assert_eq!(dwm_caption_colorref(Theme::Dark, true), 0x001D_1816);
+        assert_eq!(dwm_caption_colorref(Theme::Dark, false), 0x0014_1110);
+        assert_eq!(dwm_caption_colorref(Theme::Light, true), 0x00DF_E7EA);
+        assert_eq!(dwm_caption_colorref(Theme::Light, false), 0x00EB_F1F3);
     }
 
     #[test]
@@ -2107,7 +2388,7 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
-    fn clipboard_clear_arg_parser_handles_optional_seq() {
+    fn clipboard_clear_arg_parser_handles_optional_seq_and_stdin_hash() {
         let valid_hash = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
         assert_eq!(
             native_clipboard::parse_clear_args(&[valid_hash.into(), "30000".into()]),
@@ -2124,6 +2405,27 @@ mod tests {
         );
         assert_eq!(
             native_clipboard::parse_clear_args(&[valid_hash.into(), "30000".into(), "42".into(), "extra".into()]),
+            None
+        );
+
+        // --hash-stdin mode reads SHA-256 from stdin line 1 and never puts secret hash in argv
+        assert_eq!(
+            native_clipboard::parse_clear_invocation(&["--hash-stdin".into(), "30000".into(), "7".into()]),
+            Some((native_clipboard::ClearHashSource::Stdin, 30_000, Some(7)))
+        );
+        assert_eq!(
+            native_clipboard::resolve_clear_request(
+                &["--hash-stdin".into(), "15000".into()],
+                Some(&format!("  {} \r\nextra_ignored", valid_hash.to_uppercase()))
+            ),
+            Some((valid_hash.into(), 15_000, None))
+        );
+        assert_eq!(
+            native_clipboard::resolve_clear_request(&["--hash-stdin".into(), "15000".into()], None),
+            None
+        );
+        assert_eq!(
+            native_clipboard::resolve_clear_request(&["--hash-stdin".into(), "15000".into()], Some("not-a-sha256")),
             None
         );
     }
@@ -2154,6 +2456,7 @@ mod tests {
         assert_eq!(parse("show"), Some(Message::Show));
         assert_eq!(parse("hide"), Some(Message::Hide));
         assert_eq!(parse("unhide"), Some(Message::Unhide));
+        assert_eq!(parse("allow-foreground"), Some(Message::AllowForeground));
         assert_eq!(parse("attention"), Some(Message::Attention));
         assert_eq!(parse("drag"), Some(Message::Drag));
         assert_eq!(parse("minimize"), Some(Message::Minimize));

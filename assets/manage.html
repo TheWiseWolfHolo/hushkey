@@ -17,6 +17,11 @@
       <span class="brand-name">hushkey</span>
       <span class="status-inline" id="vault-status" hidden></span>
     </div>
+
+    <div class="tb-center" id="nav-capsule-wrap" data-no-drag>
+      <nav class="nav-pill-bar" id="views" role="radiogroup" hidden></nav>
+    </div>
+
     <div class="tb-right" data-no-drag>
       <button class="tb-btn tb-cmd" id="cmd-btn" type="button" data-no-drag></button>
       <button class="tb-btn tb-relock" id="relock-btn" type="button" data-no-drag hidden></button>
@@ -36,30 +41,40 @@
   </header>
 
   <div class="workspace">
-    <aside class="sidebar" id="sidebar" data-no-drag>
-      <div class="sidebar-top" id="sidebar-top">
-        <div class="sidebar-nav-scope" id="sidebar-nav-scope">
-          <nav class="nav-list" id="views" role="radiogroup" hidden></nav>
-          <div class="sidebar-groups" id="sidebar-groups" hidden></div>
-        </div>
-      </div>
-      <div class="sidebar-foot" id="sidebar-foot"></div>
-    </aside>
-
     <section class="content" id="content" data-no-drag>
       <div class="damage-banner" id="damage-banner" role="alert" hidden></div>
       <div class="sr-only" id="sr-status" role="status" aria-live="polite"></div>
 
-      <div class="secrets-split workbench" id="workbench" data-view="secrets">
-        <div class="master-pane" id="master-pane">
-          <div class="view-head">
-            <h1><span id="title"></span><small id="count"></small></h1>
-            <div class="view-actions" id="view-actions" data-no-drag>
-              <button class="btn compact ghost-btn" id="select-mode-btn" type="button" hidden></button>
-              <button class="btn compact cta" id="add-btn" type="button" hidden></button>
-            </div>
-          </div>
+      <div class="gallery-masthead" id="gallery-masthead">
+        <div class="masthead-left">
+          <h1 class="masthead-heading"><span id="title"></span><small id="count" class="masthead-numeral"></small></h1>
+          <span class="masthead-ver" id="masthead-ver" hidden></span>
+        </div>
+        <div class="view-actions" id="view-actions" data-no-drag>
+          <div class="mode-seg" id="view-mode-seg" role="radiogroup" hidden></div>
+          <button class="btn compact ghost-btn density-btn" id="density-btn" type="button" hidden></button>
+          <button class="btn compact ghost-btn" id="select-mode-btn" type="button" hidden></button>
+          <button class="btn compact cta" id="add-btn" type="button" hidden></button>
+        </div>
+      </div>
 
+      <div class="health-ribbon" id="health-ribbon" hidden>
+        <div class="health-ribbon-items" id="health-ribbon-items"></div>
+        <div class="grant-strip" id="grant-strip" hidden>
+          <span class="grant-strip-info">
+            <span class="grant-strip-dot" aria-hidden="true"></span>
+            <span id="grant-strip-text"></span>
+          </span>
+          <button class="btn-link ghost-danger" id="revoke-all-btn" type="button"></button>
+        </div>
+      </div>
+
+      <div class="group-strip-wrap" id="group-strip-wrap" hidden>
+        <div class="group-strip" id="group-strip" role="tablist"></div>
+      </div>
+
+      <div class="secrets-split workbench" id="workbench" data-view="secrets" data-layout="workbench">
+        <div class="master-pane" id="master-pane">
           <div class="filter-bar" id="filter-bar" hidden>
             <div class="search-row" id="search-row">
               <div class="search-wrap" id="search-wrap" hidden>
@@ -79,20 +94,15 @@
               </div>
             </div>
 
-            <div class="grant-strip" id="grant-strip" hidden>
-              <span class="grant-strip-info">
-                <span class="grant-strip-dot" aria-hidden="true"></span>
-                <span id="grant-strip-text"></span>
-              </span>
-              <button class="btn-link ghost-danger" id="revoke-all-btn" type="button"></button>
-            </div>
-
             <div class="toolbar activity-toolbar" id="activity-toolbar" hidden>
               <div class="seg-chips" id="activity-filters"></div>
-              <label class="inline-switch" id="activity-bad-wrap">
-                <span id="activity-bad-label"></span>
-                <button class="switch small" id="activity-bad-switch" type="button"></button>
-              </label>
+              <div class="activity-toolbar-right">
+                <select class="activity-client-select" id="activity-client-select" hidden></select>
+                <label class="inline-switch" id="activity-bad-wrap">
+                  <span id="activity-bad-label"></span>
+                  <button class="switch small" id="activity-bad-switch" type="button"></button>
+                </label>
+              </div>
             </div>
             <div class="activity-secret-banner" id="activity-secret-banner" hidden></div>
           </div>
@@ -101,6 +111,7 @@
 
           <div class="scroll" id="scroll">
             <div class="list" id="list"></div>
+            <div class="panorama-grid" id="panorama-grid" hidden></div>
             <div class="more-wrap" id="activity-more-wrap" hidden>
               <button class="btn compact" id="activity-more-btn" type="button"></button>
             </div>

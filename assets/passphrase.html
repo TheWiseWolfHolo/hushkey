@@ -8,10 +8,10 @@
 <title>hushkey</title>
 <style>/*__HUSHKEY_CSS__*/
   .notice { margin: 12px 2px 0; font-size: 12px; line-height: 1.45; color: var(--ink-2); }
-  .caps { margin: 8px 2px 0; font-size: 12px; color: var(--brass); }
+  .caps { margin: 8px 2px 0; font-size: 12px; color: var(--warn); }
   .count.ok { color: var(--ok); }
-  .count.warn { color: var(--brass); }
-  /* 4-segment precision mechanical strength meter: Crimson -> Brass -> Silver-Ink -> High-Contrast Ink + Vermilion dot. */
+  .count.warn { color: var(--warn); }
+  /* 4-bar precision strength meter: Carmine -> Warm Amber -> Brushed Champagne Bronze -> Deep Pine/Celadon. */
   .strength { margin: 9px 2px 3px; display: flex; align-items: center; gap: 10px; }
   .strength + .field { margin-top: 10px; }
   .strength-bars { flex: 1; display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; }
@@ -22,24 +22,30 @@
     transition: background-color 180ms var(--ease-iris);
   }
   .strength[data-level="1"] .strength-seg:nth-child(-n+1) { background: var(--danger); }
-  .strength[data-level="2"] .strength-seg:nth-child(-n+2) { background: var(--brass); }
-  .strength[data-level="3"] .strength-seg:nth-child(-n+3) { background: var(--ink-2); }
-  .strength[data-level="4"] .strength-seg:nth-child(-n+4) { background: var(--ink); }
+  .strength[data-level="2"] .strength-seg:nth-child(-n+2) { background: var(--warn); }
+  .strength[data-level="3"] .strength-seg:nth-child(-n+3) { background: var(--bronze); }
+  .strength[data-level="4"] .strength-seg:nth-child(-n+4) { background: var(--ok); }
   .strength-label {
     flex: none; display: inline-flex; align-items: center; gap: 5px;
     text-align: right; font: 500 11.5px/1 var(--mono); color: var(--ink-3);
     font-variant-numeric: tabular-nums;
   }
   .strength[data-level="1"] .strength-label { color: var(--danger); }
-  .strength[data-level="2"] .strength-label { color: var(--brass); }
-  .strength[data-level="3"] .strength-label { color: var(--ink-2); }
-  .strength[data-level="4"] .strength-label { color: var(--ink); }
+  .strength[data-level="2"] .strength-label { color: var(--warn); }
+  .strength[data-level="3"] .strength-label { color: var(--bronze-text); }
+  .strength[data-level="4"] .strength-label { color: var(--ok); }
+  .strength[data-level="3"] .strength-label::before,
   .strength[data-level="4"] .strength-label::before {
     content: "";
     width: 5px;
     height: 5px;
     border-radius: 999px;
-    background: var(--signal);
+  }
+  .strength[data-level="3"] .strength-label::before {
+    background: var(--bronze);
+  }
+  .strength[data-level="4"] .strength-label::before {
+    background: var(--ok);
   }
   /* Damped horizontal spring shake on wrong passphrase. */
   .field.shake {
@@ -105,7 +111,7 @@
   <p class="caps" id="caps" role="status" aria-live="polite" hidden></p>
   <p class="error" id="error" role="alert"></p>
   <div class="hello-note" id="hello-note" hidden>
-    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/><path d="M9 12a3 3 0 0 1 6 0v2"/><path d="M12 12v4"/></svg>
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><path d="M9 9h.01"/><path d="M15 9h.01"/></svg>
     <span id="hello-note-text"></span>
   </div>
   <footer>
@@ -400,7 +406,7 @@ const req = /*__HUSHKEY_REQUEST__*/null;
       hiddenForUnlock = false;
       hk.unhide();
     };
-    if (req.needsUnlock) {
+    if (req.needsUnlock || mode === "hybrid-lock") {
       hiddenForUnlock = true;
       hk.hide();
     }

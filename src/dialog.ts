@@ -22,6 +22,22 @@ export interface UiPrefs {
   theme?: UiTheme | undefined;
   lang?: "zh" | "en" | undefined;
   density?: UiDensity | undefined;
+  pinned?: string[] | undefined;
+}
+
+function sanitizePinned(raw: unknown): string[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== "string") continue;
+    const trimmed = item.trim().slice(0, 128);
+    if (!trimmed || seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    out.push(trimmed);
+    if (out.length >= 200) break;
+  }
+  return out;
 }
 
 function uiPrefsPath(): string {
@@ -32,7 +48,7 @@ function uiStatePath(): string {
   return join(dataDir(), "ui-state.json");
 }
 
-/** Reads persisted UI theme/language/density preference safely (returns empty object on missing/corrupt file). */
+/** Reads persisted UI theme/language/density/pinned preference safely (returns empty object on missing/corrupt file). */
 export function readUiPrefs(): UiPrefs {
   try {
     const raw = JSON.parse(readFileSync(uiPrefsPath(), "utf8")) as Record<string, unknown>;
@@ -40,19 +56,27 @@ export function readUiPrefs(): UiPrefs {
     const theme = raw.theme === "light" || raw.theme === "dark" || raw.theme === "auto" ? raw.theme : undefined;
     const lang = raw.lang === "zh" || raw.lang === "en" ? raw.lang : undefined;
     const density = raw.density === "comfortable" || raw.density === "compact" ? raw.density : undefined;
-    return { ...(theme ? { theme } : {}), ...(lang ? { lang } : {}), ...(density ? { density } : {}) };
+    const pinned = sanitizePinned(raw.pinned);
+    return {
+      ...(theme ? { theme } : {}),
+      ...(lang ? { lang } : {}),
+      ...(density ? { density } : {}),
+      ...(pinned ? { pinned } : {}),
+    };
   } catch {
     return {};
   }
 }
 
-/** Persists UI theme/language/density preference atomically inside dataDir(). */
+/** Persists UI theme/language/density/pinned preference atomically inside dataDir(). */
 export function writeUiPrefs(patch: UiPrefs): UiPrefs {
+  const pinnedPatch = patch.pinned !== undefined ? sanitizePinned(patch.pinned) : undefined;
   const next: UiPrefs = {
     ...readUiPrefs(),
     ...(patch.theme !== undefined ? { theme: patch.theme } : {}),
     ...(patch.lang !== undefined ? { lang: patch.lang } : {}),
     ...(patch.density !== undefined ? { density: patch.density } : {}),
+    ...(pinnedPatch !== undefined ? { pinned: pinnedPatch } : {}),
   };
   try {
     ensurePrivateDir(dataDir());
@@ -416,6 +440,7 @@ function renderPage(page: Page, data: Record<string, unknown>): string {
     prefLang: prefs.lang ?? "",
     theme: prefs.theme ?? "auto",
     ...(page === "manage" && prefs.density ? { density: prefs.density } : {}),
+    ...(page === "manage" && prefs.pinned ? { pinned: prefs.pinned } : {}),
     sysLang: systemLocale(),
     quiet: /^off$/i.test(process.env.HUSHKEY_SOUND ?? ""),
   }).replace(/</g, "\\u003c");
@@ -1217,6 +1242,7 @@ export interface ManagerStatus {
   unguardedCount?: number | undefined;
   latestBackupAt?: string | null | undefined;
   changedSinceBackup?: number | undefined;
+  defaultBackupPubKey?: string | null | undefined;
   staleCopies?: string[] | undefined;
   dataDir?: string | undefined;
   damaged?: string | undefined;
@@ -1294,12 +1320,24 @@ export interface ManagerHandlers {
       ) => Promise<{ updated: string[] }> | { updated: string[] })
     | undefined;
   revealPath?: ((filePath: string) => Promise<boolean> | boolean) | undefined;
-  activity?: ((query?: { limit?: number | undefined; offset?: number | undefined; event?: string | undefined; name?: string | undefined }) => unknown) | undefined;
+  activity?:
+    | ((query?: {
+        limit?: number | undefined;
+        offset?: number | undefined;
+        event?: string | undefined;
+        name?: string | undefined;
+        category?: string | undefined;
+        badOnly?: boolean | undefined;
+        client?: string | undefined;
+        query?: string | undefined;
+      }) => unknown)
+    | undefined;
   importEnvPreview?: ((input: ManagerImportEnvInput, signal?: AbortSignal) => Promise<unknown>) | undefined;
   importEnvApply?: ((input: ManagerImportEnvInput, signal?: AbortSignal) => Promise<unknown>) | undefined;
   lock?: ((input: ManagerLockInput, signal?: AbortSignal) => Promise<unknown>) | undefined;
   unlock?: ((input: { passphrase?: string | undefined }, signal?: AbortSignal) => Promise<unknown>) | undefined;
   backup?: ((input: ManagerBackupInput, signal?: AbortSignal) => Promise<unknown>) | undefined;
+  listBackups?: (() => Promise<unknown> | unknown) | undefined;
   keygen?: ((input: ManagerKeygenInput) => Promise<unknown>) | undefined;
   inspectBackup?: ((content: string) => unknown) | undefined;
   importBackup?: ((input: ManagerImportBackupInput, signal?: AbortSignal) => Promise<unknown>) | undefined;
@@ -1462,9 +1500,15 @@ export function openManager(actions: ManagerHandlers, open?: WindowOpener): Prom
             }
             const value = typeof body.value === "string" ? body.value : "";
             if (!value) throw new PageError("invalid");
-            const ok = actions.copy ? await actions.copy(value) : await copyToClipboard(value, { sensitive: true, clearAfterMs: 30_000 });
+            const sensitive = body.sensitive !== false;
+            const ok =
+              !sensitive
+                ? await copyToClipboard(value, { sensitive: false, clearAfterMs: 0 })
+                : actions.copy
+                  ? await actions.copy(value)
+                  : await copyToClipboard(value, { sensitive: true, clearAfterMs: 30_000 });
             if (!ok) throw new PageError("Could not write to clipboard.");
-            return { ok: true, autoClearSeconds: 30 };
+            return { ok: true, autoClearSeconds: sensitive ? 30 : 0 };
           }),
         remove: (body) =>
           wrap(async () => {
@@ -1489,7 +1533,11 @@ export function openManager(actions: ManagerHandlers, open?: WindowOpener): Prom
                   const offset = typeof body.offset === "number" && Number.isInteger(body.offset) && body.offset >= 0 ? body.offset : undefined;
                   const event = typeof body.event === "string" && body.event.trim() ? body.event.trim() : undefined;
                   const filterName = typeof body.name === "string" && body.name.trim() ? body.name.trim() : undefined;
-                  return actions.activity!({ limit, offset, event, name: filterName });
+                  const category = typeof body.category === "string" && body.category.trim() ? body.category.trim() : undefined;
+                  const badOnly = body.badOnly === true ? true : undefined;
+                  const client = typeof body.client === "string" && body.client.trim() ? body.client.trim() : undefined;
+                  const query = typeof body.query === "string" && body.query.trim() ? body.query.trim() : undefined;
+                  return actions.activity!({ limit, offset, event, name: filterName, category, badOnly, client, query });
                 }),
             }
           : {}),
@@ -1558,12 +1606,15 @@ export function openManager(actions: ManagerHandlers, open?: WindowOpener): Prom
             const theme = body.theme === "light" || body.theme === "dark" || body.theme === "auto" ? body.theme : undefined;
             const lang = body.lang === "zh" || body.lang === "en" ? body.lang : undefined;
             const density = body.density === "comfortable" || body.density === "compact" ? body.density : undefined;
+            const pinned = body.pinned !== undefined ? sanitizePinned(body.pinned) : undefined;
             return writeUiPrefs({
               ...(theme ? { theme } : {}),
               ...(lang ? { lang } : {}),
               ...(density ? { density } : {}),
+              ...(pinned !== undefined ? { pinned } : {}),
             });
           }),
+        ...(actions.listBackups ? { "list-backups": () => wrap(() => actions.listBackups!()) } : {}),
         ...(actions.backup
           ? {
               backup: (body) =>

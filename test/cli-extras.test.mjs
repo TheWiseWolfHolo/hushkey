@@ -508,3 +508,50 @@ test("hushkey help <cmd> and <cmd> --help work for every new and existing subcom
   assert.equal(unknown.status, 1);
   assert.match(unknown.stderr, /Unknown command/);
 });
+
+test("v1.2.0: hushkey grants supports --client/--cwd filtering & scoped revoke, and hushkey meta supports multiple names", async () => {
+  const dirA = join(ROOT, "grants-scope-a");
+  const dirB = join(ROOT, "grants-scope-b");
+  mkdirSync(dirA, { recursive: true });
+  mkdirSync(dirB, { recursive: true });
+  await vault.setSecrets([
+    { name: "MULTI_A", value: "multi-val-a", expiresAt: null, confirm: true, group: "Team" },
+    { name: "MULTI_B", value: "multi-val-b", expiresAt: null, confirm: true, group: "team" },
+  ]);
+  await vault.grantTemporaryAccess(["MULTI_A"], { client: "Claude Code", cwd: dirA }, 15 * 60_000);
+  await vault.grantTemporaryAccess(["MULTI_A"], { client: "Codex", cwd: dirB }, 15 * 60_000);
+
+  try {
+    // Case-insensitive groups aggregation merges "Team" and "team"
+    const grpRes = cli(["groups", "--json"]);
+    assert.equal(grpRes.status, 0, grpRes.stderr);
+    const grpData = JSON.parse(grpRes.stdout);
+    const teamGroups = grpData.groups.filter((g) => g.group.toLowerCase() === "team");
+    assert.equal(teamGroups.length, 1);
+    assert.equal(teamGroups[0].count, 2);
+
+    // Filter grants by --client and --cwd
+    const filtered = cli(["grants", "--name", "MULTI_A", "--client", "codex", "--cwd", dirB, "--json"]);
+    assert.equal(filtered.status, 0, filtered.stderr);
+    const fData = JSON.parse(filtered.stdout);
+    assert.equal(fData.total, 1);
+    assert.equal(fData.grants[0].client, "Codex");
+
+    // Scoped revoke removes only Codex@dirB, leaving Claude Code@dirA intact
+    const revScoped = cli(["grants", "--revoke", "MULTI_A", "--client", "Codex", "--cwd", dirB, "--json"]);
+    assert.equal(revScoped.status, 0, revScoped.stderr);
+    assert.equal(JSON.parse(revScoped.stdout).revoked, 1);
+
+    const remaining = JSON.parse(cli(["grants", "--name", "MULTI_A", "--json"]).stdout);
+    assert.equal(remaining.total, 1);
+    assert.equal(remaining.grants[0].client, "Claude Code");
+
+    // Batch meta updates multiple secrets in one invocation
+    const metaBatch = cli(["meta", "MULTI_A", "MULTI_B", "--group", "infra"]);
+    assert.equal(metaBatch.status, 0, metaBatch.stderr);
+    assert.equal((await vault.getMeta("MULTI_A")).group, "infra");
+    assert.equal((await vault.getMeta("MULTI_B")).group, "infra");
+  } finally {
+    await vault.deleteSecrets(["MULTI_A", "MULTI_B"]);
+  }
+});

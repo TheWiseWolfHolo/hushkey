@@ -72,6 +72,7 @@ const hk = (() => {
 
   // Inside hushkey-window there is no title bar: the page drags, sizes and closes the window itself.
   const native = window.ipc && typeof window.ipc.postMessage === "function" ? window.ipc : null;
+  const send = (msg) => native?.postMessage(msg);
   let revealTimer = null;
   const revealMain = () => {
     clearTimeout(revealTimer);
@@ -105,8 +106,12 @@ const hk = (() => {
   const setVaultMood = (mood) => {
     document.documentElement.dataset.vaultMood = mood || "calm";
   };
-  const hide = () => native?.postMessage("hide");
-  const unhide = () => native?.postMessage("unhide");
+  const allowForeground = () => send("allow-foreground");
+  const hide = () => {
+    allowForeground();
+    send("hide");
+  };
+  const unhide = () => send("unhide");
   let finished = false;
   let ping;
   let expiry;
@@ -147,15 +152,21 @@ const hk = (() => {
     setTimeout(() => touched || finished || native.postMessage("attention"), 25_000);
   };
 
-  const settled = () =>
-    new Promise((resolve) => {
-      const done = () => {
+  const oneFrame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+  const watchResize = () => {
+    let timer = 0;
+    let done = () => {};
+    const promise = new Promise((resolve) => {
+      done = () => {
+        clearTimeout(timer);
         window.removeEventListener("resize", done);
         resolve();
       };
       window.addEventListener("resize", done);
-      setTimeout(done, 250);
+      timer = setTimeout(done, 250);
     });
+    return { promise, cancel: done };
+  };
   /** Sizes the window to `main`, capped at `maxHeight`, and centers it. */
   const fit = async (width = 440, maxHeight = 720) => {
     const main = $("main");
@@ -164,17 +175,25 @@ const hk = (() => {
       // A frameless window with a shadow comes out about a title bar taller than asked, and by a
       // different amount while hidden, so show it first and then correct against the real viewport.
       let ask = want();
-      native.postMessage(`fit:${width},${ask}`);
-      native.postMessage("ready");
-      callAttention();
-      for (let round = 0; round < 3; round++) {
-        await settled();
-        const off = want() - window.innerHeight;
-        if (Math.abs(off) <= 1) break;
-        ask += off;
-        native.postMessage(`fit:${width},${ask}`);
+      let pending = watchResize();
+      try {
+        send(`fit:${width},${ask}`);
+        send("ready");
+        callAttention();
+        await oneFrame();
+        for (let round = 0; round < 3; round++) {
+          if (Math.abs(want() - window.innerHeight) <= 1) break;
+          await pending.promise;
+          const off = want() - window.innerHeight;
+          if (Math.abs(off) <= 1) break;
+          ask += off;
+          pending = watchResize();
+          send(`fit:${width},${ask}`);
+        }
+      } finally {
+        pending.cancel();
       }
-      native.postMessage("show");
+      send("show");
       scheduleRevealFallback();
       return;
     }
@@ -689,6 +708,7 @@ const hk = (() => {
     call,
     post,
     close,
+    allowForeground,
     hide,
     unhide,
     isNative: Boolean(native),

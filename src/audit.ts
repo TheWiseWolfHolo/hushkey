@@ -76,18 +76,62 @@ export function record(entry: Omit<Activity, "at">): void {
   }
 }
 
-/** Newest first. Supports `limit`, `offset`, `name` (entries involving that secret), and `event` filtering. */
-export function readActivity(
-  options: {
-    limit?: number | undefined;
-    offset?: number | undefined;
-    name?: string | undefined;
-    event?: Activity["event"] | undefined;
-  } = {},
-): Activity[] {
+export type ActivityCategory = "all" | "run" | "denied" | "change" | "changes" | "reveal" | "security";
+
+export interface ReadActivityOptions {
+  limit?: number | undefined;
+  offset?: number | undefined;
+  name?: string | undefined;
+  event?: Activity["event"] | undefined;
+  category?: ActivityCategory | undefined;
+  badOnly?: boolean | undefined;
+  client?: string | undefined;
+  query?: string | undefined;
+}
+
+const CHANGE_EVENTS = new Set<Activity["event"]>(["store", "delete", "rename", "import", "update", "revoke", "expire"]);
+const SECURITY_EVENTS = new Set<Activity["event"]>(["export", "lock", "unlock", "migrate"]);
+
+function matchesActivityCategory(entry: Activity, category: ActivityCategory | undefined): boolean {
+  if (!category || category === "all") return true;
+  if (category === "run") return entry.event === "run";
+  if (category === "denied") return entry.event === "denied";
+  if (category === "reveal") return entry.event === "reveal";
+  if (category === "change" || category === "changes") return CHANGE_EVENTS.has(entry.event);
+  if (category === "security") return SECURITY_EVENTS.has(entry.event);
+  return true;
+}
+
+function isBadActivity(entry: Activity): boolean {
+  return (
+    entry.event === "denied" ||
+    Boolean(entry.timedOut) ||
+    Boolean(entry.aborted) ||
+    (typeof entry.exitCode === "number" && entry.exitCode !== 0)
+  );
+}
+
+function matchesActivityQuery(entry: Activity, q: string): boolean {
+  return (
+    entry.secrets.some((s) => typeof s === "string" && s.toLowerCase().includes(q)) ||
+    Boolean(entry.client && entry.client.toLowerCase().includes(q)) ||
+    Boolean(entry.command && entry.command.toLowerCase().includes(q)) ||
+    Boolean(entry.stdin && entry.stdin.toLowerCase().includes(q)) ||
+    Boolean(entry.detail && entry.detail.toLowerCase().includes(q)) ||
+    Boolean(entry.cwd && entry.cwd.toLowerCase().includes(q))
+  );
+}
+
+/**
+ * Newest first. Filters (`name`, `event`, `category`, `badOnly`, `query`) are evaluated across the
+ * full log before applying `offset` and `limit`.
+ */
+export function readActivity(options: ReadActivityOptions = {}): Activity[] {
   const limit = options.limit ?? 200;
   if (limit <= 0) return [];
   const offset = Math.max(0, Math.floor(options.offset ?? 0));
+  const q = options.query?.trim().toLowerCase() || "";
+  const clientFilter = options.client?.trim().toLowerCase() || "";
   let text: string;
   try {
     text = readFileSync(logPath(), "utf8");
@@ -104,6 +148,10 @@ export function readActivity(
       if (typeof entry.at !== "string" || !Array.isArray(entry.secrets)) continue;
       if (options.name && !entry.secrets.includes(options.name)) continue;
       if (options.event && entry.event !== options.event) continue;
+      if (!matchesActivityCategory(entry, options.category)) continue;
+      if (options.badOnly && !isBadActivity(entry)) continue;
+      if (clientFilter && (entry.client ?? "").trim().toLowerCase() !== clientFilter) continue;
+      if (q && !matchesActivityQuery(entry, q)) continue;
       if (skipped < offset) {
         skipped++;
         continue;

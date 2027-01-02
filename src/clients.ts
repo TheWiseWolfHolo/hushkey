@@ -585,6 +585,7 @@ export function defaultClientCandidates(options?: { homeDir?: string | undefined
     { client: "Cursor", path: join(home, ".cursor", "mcp.json"), format: "json-mcpServers" },
     { client: "Windsurf", path: join(home, ".codeium", "windsurf", "mcp_config.json"), format: "json-mcpServers" },
     { client: "OpenCode", path: join(home, ".config", "opencode", "opencode.json"), format: "json-opencode" },
+    { client: "OpenCode", path: join(home, ".config", "opencode", "opencode.jsonc"), format: "json-opencode" },
     { client: "Kiro", path: join(home, ".kiro", "settings", "mcp.json"), format: "json-mcpServers" },
     { client: "Cline", path: clinePath, format: "json-mcpServers" },
     { client: "Zed", path: zedPath, format: "json-zed" },
@@ -620,6 +621,351 @@ export function findClientConfigs(cliPath: string, options?: ClientScanOptions):
 
 function escapeTomlString(value: string): string {
   return value.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+}
+
+/** String-aware check for `//` or `/* ... *\/` comments outside JSON string literals. */
+function hasJsonComments(input: string): boolean {
+  let inString = false;
+  let escaped = false;
+  for (let i = 0; i < input.length; i++) {
+    const ch = input[i]!;
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === "\\") escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+      continue;
+    }
+    if (ch === "/" && (input[i + 1] === "/" || input[i + 1] === "*")) {
+      return true;
+    }
+  }
+  return false;
+}
+
+interface JsoncToken {
+  kind: "{" | "}" | "[" | "]" | ":" | "," | "string" | "literal";
+  start: number;
+  end: number;
+  stringValue?: string;
+}
+
+interface JsoncPropertySpan {
+  key: string;
+  keyStart: number;
+  valueStart: number;
+  valueEnd: number;
+  commaEnd?: number | undefined;
+  objectSpan?: JsoncObjectSpan | undefined;
+}
+
+interface JsoncObjectSpan {
+  start: number;
+  end: number;
+  closeBraceStart: number;
+  properties: JsoncPropertySpan[];
+}
+
+function tokenizeJsonc(input: string): JsoncToken[] | undefined {
+  const tokens: JsoncToken[] = [];
+  let i = input.startsWith("\uFEFF") ? 1 : 0;
+  while (i < input.length) {
+    const ch = input[i]!;
+    if (/\s/.test(ch)) {
+      i++;
+      continue;
+    }
+    if (ch === "/" && input[i + 1] === "/") {
+      i += 2;
+      while (i < input.length && input[i] !== "\n" && input[i] !== "\r") i++;
+      continue;
+    }
+    if (ch === "/" && input[i + 1] === "*") {
+      const close = input.indexOf("*/", i + 2);
+      if (close === -1) return undefined;
+      i = close + 2;
+      continue;
+    }
+    if (ch === "{" || ch === "}" || ch === "[" || ch === "]" || ch === ":" || ch === ",") {
+      tokens.push({ kind: ch, start: i, end: i + 1 });
+      i++;
+      continue;
+    }
+    if (ch === '"') {
+      const start = i;
+      i++;
+      let escaped = false;
+      while (i < input.length) {
+        const c = input[i]!;
+        if (escaped) {
+          escaped = false;
+          i++;
+          continue;
+        }
+        if (c === "\\") {
+          escaped = true;
+          i++;
+          continue;
+        }
+        if (c === '"') {
+          i++;
+          break;
+        }
+        i++;
+      }
+      const rawLiteral = input.slice(start, i);
+      let stringValue: string;
+      try {
+        stringValue = JSON.parse(rawLiteral) as string;
+      } catch {
+        return undefined;
+      }
+      tokens.push({ kind: "string", start, end: i, stringValue });
+      continue;
+    }
+    const start = i;
+    while (i < input.length && !/[\s{}\[\]:,"]/.test(input[i]!) && !(input[i] === "/" && (input[i + 1] === "/" || input[i + 1] === "*"))) {
+      i++;
+    }
+    if (i === start) return undefined;
+    tokens.push({ kind: "literal", start, end: i });
+  }
+  return tokens;
+}
+
+function parseJsoncValueSpan(
+  tokens: JsoncToken[],
+  idx: number,
+): { nextIdx: number; start: number; end: number; objectSpan?: JsoncObjectSpan | undefined } | undefined {
+  const tok = tokens[idx];
+  if (!tok) return undefined;
+  if (tok.kind === "string" || tok.kind === "literal") {
+    return { nextIdx: idx + 1, start: tok.start, end: tok.end };
+  }
+  if (tok.kind === "[") {
+    let cur = idx + 1;
+    while (cur < tokens.length) {
+      if (tokens[cur]!.kind === "]") {
+        return { nextIdx: cur + 1, start: tok.start, end: tokens[cur]!.end };
+      }
+      const elem = parseJsoncValueSpan(tokens, cur);
+      if (!elem) return undefined;
+      cur = elem.nextIdx;
+      if (tokens[cur]?.kind === ",") cur++;
+    }
+    return undefined;
+  }
+  if (tok.kind === "{") {
+    const properties: JsoncPropertySpan[] = [];
+    let cur = idx + 1;
+    while (cur < tokens.length) {
+      const current = tokens[cur]!;
+      if (current.kind === "}") {
+        const objectSpan: JsoncObjectSpan = {
+          start: tok.start,
+          end: current.end,
+          closeBraceStart: current.start,
+          properties,
+        };
+        return { nextIdx: cur + 1, start: tok.start, end: current.end, objectSpan };
+      }
+      if (current.kind !== "string" || current.stringValue === undefined) return undefined;
+      if (tokens[cur + 1]?.kind !== ":") return undefined;
+      const val = parseJsoncValueSpan(tokens, cur + 2);
+      if (!val) return undefined;
+      cur = val.nextIdx;
+      let commaEnd: number | undefined;
+      if (tokens[cur]?.kind === ",") {
+        commaEnd = tokens[cur]!.end;
+        cur++;
+      }
+      properties.push({
+        key: current.stringValue,
+        keyStart: current.start,
+        valueStart: val.start,
+        valueEnd: val.end,
+        ...(commaEnd !== undefined ? { commaEnd } : {}),
+        ...(val.objectSpan ? { objectSpan: val.objectSpan } : {}),
+      });
+    }
+    return undefined;
+  }
+  return undefined;
+}
+
+function lineIndentAt(text: string, pos: number): string {
+  const lineStart = text.lastIndexOf("\n", Math.max(0, pos - 1)) + 1;
+  const prefix = text.slice(lineStart, pos);
+  const match = /^[ \t]*/.exec(prefix);
+  return match ? match[0] : "";
+}
+
+function detectJsonIndentUnit(text: string, rootSpan: JsoncObjectSpan): string {
+  if (rootSpan.properties.length > 0) {
+    const firstIndent = lineIndentAt(text, rootSpan.properties[0]!.keyStart);
+    if (firstIndent.length > 0) return firstIndent;
+  }
+  for (const line of text.split(/\r?\n/)) {
+    const m = /^([ \t]+)\S/.exec(line);
+    if (m && m[1] && !line.trimStart().startsWith("*")) return m[1];
+  }
+  return "  ";
+}
+
+function formatJsonBlock(value: unknown, indentUnit: string, baseIndent: string, eol: string): string {
+  const raw = JSON.stringify(value, null, indentUnit);
+  const lines = raw.split("\n");
+  return lines.map((line, idx) => (idx === 0 ? line : `${baseIndent}${line}`)).join(eol);
+}
+
+/** Advances past horizontal whitespace and any same-line trailing comment (`//...` or single-line `/*...*\/`). */
+function endOfSameLine(text: string, pos: number): number {
+  let i = pos;
+  while (i < text.length) {
+    const ch = text[i]!;
+    if (ch === " " || ch === "\t") {
+      i++;
+      continue;
+    }
+    if (ch === "/" && text[i + 1] === "/") {
+      i += 2;
+      while (i < text.length && text[i] !== "\r" && text[i] !== "\n") i++;
+      break;
+    }
+    if (ch === "/" && text[i + 1] === "*") {
+      const close = text.indexOf("*/", i + 2);
+      const nl = text.indexOf("\n", i + 2);
+      if (close !== -1 && (nl === -1 || close < nl)) {
+        i = close + 2;
+        continue;
+      }
+      break;
+    }
+    break;
+  }
+  return i;
+}
+
+function buildHushkeyJsonEntry(format: Exclude<ClientConfigFormat, "toml-mcpServers">, normalizedCli: string): {
+  containerKey: "mcp" | "context_servers" | "mcpServers";
+  entryValue: Record<string, unknown>;
+} {
+  if (format === "json-opencode") {
+    return {
+      containerKey: "mcp",
+      entryValue: {
+        type: "local",
+        command: ["node", HARDEN_FLAG, normalizedCli, "mcp"],
+        enabled: true,
+      },
+    };
+  }
+  if (format === "json-zed") {
+    return {
+      containerKey: "context_servers",
+      entryValue: {
+        command: {
+          path: "node",
+          args: [HARDEN_FLAG, normalizedCli, "mcp"],
+        },
+      },
+    };
+  }
+  return {
+    containerKey: "mcpServers",
+    entryValue: {
+      command: "node",
+      args: [HARDEN_FLAG, normalizedCli, "mcp"],
+    },
+  };
+}
+
+function editJsoncPreservingComments(
+  format: Exclude<ClientConfigFormat, "toml-mcpServers">,
+  existingText: string,
+  cliPath: string,
+): string | undefined {
+  const tokens = tokenizeJsonc(existingText);
+  if (!tokens || tokens.length === 0 || tokens[0]!.kind !== "{") return undefined;
+  const parsedRoot = parseJsoncValueSpan(tokens, 0);
+  if (!parsedRoot || parsedRoot.nextIdx !== tokens.length || !parsedRoot.objectSpan) return undefined;
+
+  const rootSpan = parsedRoot.objectSpan;
+  const eol = existingText.includes("\r\n") ? "\r\n" : "\n";
+  const indentUnit = detectJsonIndentUnit(existingText, rootSpan);
+  const rootCloseIndent = lineIndentAt(existingText, rootSpan.closeBraceStart);
+  const normalizedCli = normalizePath(cliPath);
+  const { containerKey, entryValue } = buildHushkeyJsonEntry(format, normalizedCli);
+
+  const containerProp = rootSpan.properties.find((p) => p.key === containerKey);
+  let candidate: string;
+
+  if (containerProp && containerProp.objectSpan) {
+    const containerObj = containerProp.objectSpan;
+    const existingEntry = containerObj.properties.find((p) => p.key === "hushkey");
+    if (existingEntry) {
+      const entryIndent = lineIndentAt(existingText, existingEntry.keyStart) || `${rootCloseIndent}${indentUnit}${indentUnit}`;
+      const formatted = formatJsonBlock(entryValue, indentUnit, entryIndent, eol);
+      candidate = `${existingText.slice(0, existingEntry.valueStart)}${formatted}${existingText.slice(existingEntry.valueEnd)}`;
+    } else if (containerObj.properties.length === 0) {
+      const containerIndent = lineIndentAt(existingText, containerProp.keyStart) || `${rootCloseIndent}${indentUnit}`;
+      const entryIndent = `${containerIndent}${indentUnit}`;
+      const formatted = formatJsonBlock(entryValue, indentUnit, entryIndent, eol);
+      const innerRaw = existingText.slice(containerObj.start + 1, containerObj.closeBraceStart);
+      const innerHasNewline = innerRaw.includes("\n");
+      const prefix = innerHasNewline ? `${entryIndent}"hushkey": ${formatted}${eol}${containerIndent}` : `${eol}${entryIndent}"hushkey": ${formatted}${eol}${containerIndent}`;
+      candidate = `${existingText.slice(0, containerObj.closeBraceStart)}${prefix}${existingText.slice(containerObj.closeBraceStart)}`;
+    } else {
+      const lastProp = containerObj.properties[containerObj.properties.length - 1]!;
+      const entryIndent = lineIndentAt(existingText, lastProp.keyStart) || `${rootCloseIndent}${indentUnit}${indentUnit}`;
+      const formatted = formatJsonBlock(entryValue, indentUnit, entryIndent, eol);
+      const hadTrailingComma = lastProp.commaEnd !== undefined;
+      const propText = `${eol}${entryIndent}"hushkey": ${formatted}${hadTrailingComma ? "," : ""}`;
+      if (hadTrailingComma) {
+        const insertAt = endOfSameLine(existingText, lastProp.commaEnd!);
+        candidate = `${existingText.slice(0, insertAt)}${propText}${existingText.slice(insertAt)}`;
+      } else {
+        const afterSameLine = endOfSameLine(existingText, lastProp.valueEnd);
+        candidate = `${existingText.slice(0, lastProp.valueEnd)},${existingText.slice(lastProp.valueEnd, afterSameLine)}${propText}${existingText.slice(afterSameLine)}`;
+      }
+    }
+  } else if (containerProp) {
+    // Container key exists with a non-object value (e.g. null); replace its value span in-place.
+    const containerIndent = lineIndentAt(existingText, containerProp.keyStart) || `${rootCloseIndent}${indentUnit}`;
+    const formatted = formatJsonBlock({ hushkey: entryValue }, indentUnit, containerIndent, eol);
+    candidate = `${existingText.slice(0, containerProp.valueStart)}${formatted}${existingText.slice(containerProp.valueEnd)}`;
+  } else if (rootSpan.properties.length === 0) {
+    const topIndent = `${rootCloseIndent}${indentUnit}`;
+    const formatted = formatJsonBlock({ hushkey: entryValue }, indentUnit, topIndent, eol);
+    const innerRaw = existingText.slice(rootSpan.start + 1, rootSpan.closeBraceStart);
+    const innerHasNewline = innerRaw.includes("\n");
+    const insertion = innerHasNewline
+      ? `${topIndent}${JSON.stringify(containerKey)}: ${formatted}${eol}${rootCloseIndent}`
+      : `${eol}${topIndent}${JSON.stringify(containerKey)}: ${formatted}${eol}${rootCloseIndent}`;
+    candidate = `${existingText.slice(0, rootSpan.closeBraceStart)}${insertion}${existingText.slice(rootSpan.closeBraceStart)}`;
+  } else {
+    const lastRootProp = rootSpan.properties[rootSpan.properties.length - 1]!;
+    const topIndent = lineIndentAt(existingText, lastRootProp.keyStart) || `${rootCloseIndent}${indentUnit}`;
+    const formatted = formatJsonBlock({ hushkey: entryValue }, indentUnit, topIndent, eol);
+    const hadTrailingComma = lastRootProp.commaEnd !== undefined;
+    const propText = `${eol}${topIndent}${JSON.stringify(containerKey)}: ${formatted}${hadTrailingComma ? "," : ""}`;
+    if (hadTrailingComma) {
+      const insertAt = endOfSameLine(existingText, lastRootProp.commaEnd!);
+      candidate = `${existingText.slice(0, insertAt)}${propText}${existingText.slice(insertAt)}`;
+    } else {
+      const afterSameLine = endOfSameLine(existingText, lastRootProp.valueEnd);
+      candidate = `${existingText.slice(0, lastRootProp.valueEnd)},${existingText.slice(lastRootProp.valueEnd, afterSameLine)}${propText}${existingText.slice(afterSameLine)}`;
+    }
+  }
+
+  const verified = inspectClientConfigDetails(format, candidate, cliPath);
+  if (verified.state !== "here" || !verified.hardened || !parseJsonConfig(candidate)) {
+    return undefined;
+  }
+  return candidate;
 }
 
 function buildUpdatedConfig(format: ClientConfigFormat, existingText: string | undefined, cliPath: string): string {
@@ -685,6 +1031,10 @@ function buildUpdatedConfig(format: ClientConfigFormat, existingText: string | u
   if (existingText && existingText.trim()) {
     const parsed = parseJsonConfig(existingText);
     if (!parsed) throw new Error("Existing JSON config could not be parsed.");
+    if (hasJsonComments(existingText)) {
+      const preserved = editJsoncPreservingComments(format, existingText, cliPath);
+      if (preserved !== undefined) return preserved;
+    }
     root = parsed;
   } else {
     root = {};
@@ -759,9 +1109,15 @@ export function setupClients(cliPath: string, options?: SetupClientsOptions): Se
   if (options?.client) {
     const matched = candidates.filter((c) => matchClientName(c.client, options.client!));
     if (matched.length === 0) {
-      throw new Error(`Unknown client "${options.client}". Supported: ${candidates.map((c) => c.client).join(", ")}`);
+      const supported = [...new Set(candidates.map((c) => c.client))].join(", ");
+      throw new Error(`Unknown client "${options.client}". Supported: ${supported}`);
     }
-    targets = matched;
+    if (matched.length > 1) {
+      const existingMatched = matched.filter((c) => existsSync(c.path));
+      targets = existingMatched.length > 0 ? existingMatched : [matched[0]!];
+    } else {
+      targets = matched;
+    }
   } else {
     targets = candidates.filter((c) => existsSync(c.path));
   }

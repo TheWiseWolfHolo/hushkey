@@ -29,7 +29,7 @@ HushKey lets AI agents run commands with API keys, tokens, passwords, and key fi
 | `vault_status` | Read-only, zero-unlock | Inspect `lockMode`, `unlockedCached`, `needsInteractiveUnlock`, secret/group/duplicate/expiring-7d counts, `activeGrantsCount`, backup freshness, stale copies, `cnsa2Ready`, and shells without prompting to unlock. |
 | `list_grants` | Read-only, zero-unlock | List active `15m`/`1h` temporary approval grants (sorted soonest-expiry-first with `remainingSeconds`), optionally filtered by `name`, `client`, or `cwd`. |
 | `revoke_grant` | Tightening write | Revoke active temporary grants for one secret (`name`, optionally narrowed by `client` and/or `cwd`) or across all secrets (`all: true`) without a confirmation window; records a `revoke` audit event. |
-| `lock_vault` | Session relock | Immediately drop and zeroize the cached master key in the running MCP server (`hadCachedKey`, `lockMode`), especially useful in shared HTTP mode. |
+| `lock_vault` | Session relock | Immediately drop and zeroize the cached master key across all local HushKey processes (`relock.epoch`, reporting `hadCachedKey`, `lockMode`), including shared HTTP mode and the Control Center. |
 
 ## Zero-Quoting Execution (`run_with_secrets`)
 
@@ -56,13 +56,13 @@ HushKey lets AI agents run commands with API keys, tokens, passwords, and key fi
 - `hushkey search <query> [--group <label>] [--guarded|--unguarded] [--expiring] [--json]`: Dedicated fuzzy search shortcut across name, purpose, and group.
 - `hushkey groups [--json]`: List all groups and secret counts (plus `(ungrouped)`).
 - `hushkey dupes [--json]`: Show secret names holding identical values via keyed fingerprints (zero decryption).
-- `hushkey grants [--name <NAME>] [--revoke <NAME> | --revoke-all] [--json]`: Inspect active temporary grants or revoke them immediately.
+- `hushkey grants [--name <NAME>] [--client <client>] [--cwd <dir>] [--revoke <NAME> | --revoke-all] [--json]`: Inspect active temporary grants or revoke them immediately (optionally narrowed by `--client` and/or `--cwd`).
 - `hushkey log [NAME] [-n 20] [--json]`: Read audit activity log (approved runs scrubbed; declined runs store `stdinSha256` and the submitted `command` string as passed).
 
 ### Storage & Lifecycle
 - `hushkey set <NAME> [--purpose <text>] [--group <label>] [--hint <text>] [--expires 1h|1d|7d|30d|never] [--stdin [--no-confirm]]`: Store one secret interactively or via stdin.
 - `hushkey import-env <FILE|-> [--only A,B] [--group <label>] [--purpose <text>] [--expires ...] [--no-confirm] [--overwrite] [--dry-run] [--json]`: Batch-import `.env` or JSON credentials with one unlock and zero secret echo.
-- `hushkey meta <NAME> [--purpose <text>] [--group <label>] [--expires ...] [--confirm]`: Update metadata without touching the secret value.
+- `hushkey meta <NAME...> [--purpose <text>] [--group <label>] [--expires ...] [--confirm]`: Update metadata for one or more secrets without touching values.
 - `hushkey get <NAME>` / `hushkey dump [--format table|json|env] [--out <FILE>] [--force]`: Human-only plaintext reveal/export after explicit window confirmation.
 - `hushkey rm <NAME> [NAME...]` / `hushkey mv <NAME> <NEW_NAME>`: Delete or rename after window confirmation.
 - `hushkey ui [--foreground]`: Open the desktop Control Center.

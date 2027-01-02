@@ -11,6 +11,7 @@ process.env.HUSHKEY_AUTO_ANSWER ??= "decline";
 
 const home = mkdtempSync(join(tmpdir(), "hushkey-mcp-"));
 process.env.HUSHKEY_HOME = home;
+process.env.HUSHKEY_BACKUP_DIR = join(home, "backups");
 const vault = await import("../dist/src/vault.js");
 await vault.setSecret("MCP_TEST", "mcp-secret-value-42", { purpose: "test", expiresAt: vault.expiryToDate("1h"), confirm: false });
 
@@ -18,7 +19,7 @@ const client = new Client({ name: "claude-code", version: "test" });
 await client.connect(new StdioClientTransport({
   command: process.execPath,
   args: [fileURLToPath(new URL("../dist/src/cli.js", import.meta.url)), "mcp"],
-  env: { ...process.env, HUSHKEY_HOME: home, HUSHKEY_AUTO_ANSWER: "approve" },
+  env: { ...process.env, HUSHKEY_HOME: home, HUSHKEY_BACKUP_DIR: join(home, "backups"), HUSHKEY_AUTO_ANSWER: "approve" },
 }));
 const call = async (name, args = {}) => {
   const res = await client.callTool({ name, arguments: args });
@@ -350,10 +351,11 @@ test("vault_status reports counts, groups, duplicates, expiringSoon, grants, bac
     assert.ok(typeof s.defaultShell === "string" && s.defaultShell.length > 0);
     assert.ok(Array.isArray(s.availableShells) && s.availableShells.length > 0);
 
-    // After creating a fresh backup file, latestBackupAt is populated and changedSinceBackup drops to 0.
+    // After creating a fresh validated backup file, latestBackupAt is populated and changedSinceBackup drops to 0.
     await new Promise((resolve) => setTimeout(resolve, 25));
     mkdirSync(backupDir, { recursive: true });
-    writeFileSync(join(backupDir, "backup-latest.json"), "{}", "utf8");
+    const exported = await vault.exportVault("mcp-status-backup-pass");
+    writeFileSync(join(backupDir, "backup-latest.json"), exported.file, "utf8");
     const afterBackup = await call("vault_status");
     assert.ok(!afterBackup.isError, JSON.stringify(afterBackup.json));
     assert.equal(typeof afterBackup.json.latestBackupAt, "string");

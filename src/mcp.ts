@@ -16,6 +16,7 @@ import {
   EXPIRY_CHOICES,
   expiryToDate,
   getMeta,
+  groupKey,
   hasCachedKey,
   isUnlockedCached,
   listSecrets,
@@ -405,6 +406,7 @@ export function createHushkeyMcpServer(
           secrets: e.secrets,
           ...(e.client !== undefined ? { client: e.client } : {}),
           ...(e.command !== undefined ? { command: e.command } : {}),
+          ...(e.stdin !== undefined ? { stdin: e.stdin } : {}),
           ...(e.stdinSha256 !== undefined ? { stdinSha256: e.stdinSha256 } : {}),
           ...(e.detail !== undefined ? { detail: e.detail } : {}),
           ...(e.cwd !== undefined ? { cwd: e.cwd } : {}),
@@ -622,7 +624,7 @@ export function createHushkeyMcpServer(
         const now = Date.now();
         const soonCutoff = now + 7 * 86_400_000;
 
-        const groupCounts = new Map<string, number>();
+        const groupCounts = new Map<string, { group: string; count: number }>();
         let ungroupedCount = 0;
         const seenDupeGroups = new Set<string>();
         const duplicateGroups: string[][] = [];
@@ -632,7 +634,10 @@ export function createHushkeyMcpServer(
         for (const s of secrets) {
           const group = normalizeGroup(s.group);
           if (group) {
-            groupCounts.set(group, (groupCounts.get(group) ?? 0) + 1);
+            const key = groupKey(group);
+            const existing = groupCounts.get(key);
+            if (existing) existing.count++;
+            else groupCounts.set(key, { group, count: 1 });
           } else {
             ungroupedCount++;
           }
@@ -661,9 +666,7 @@ export function createHushkeyMcpServer(
           }
         }
 
-        const groups = [...groupCounts.entries()]
-          .map(([group, count]) => ({ group, count }))
-          .sort((a, b) => a.group.localeCompare(b.group));
+        const groups = [...groupCounts.values()].sort((a, b) => a.group.localeCompare(b.group));
         duplicateGroups.sort((a, b) => (a[0] ?? "").localeCompare(b[0] ?? ""));
         expiringSoon.sort((a, b) => Date.parse(a.expiresAt) - Date.parse(b.expiresAt) || a.name.localeCompare(b.name));
 
